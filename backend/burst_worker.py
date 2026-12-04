@@ -310,6 +310,16 @@ async def run_watch_db(args):
                     {"$set": {"status": "completed", "completed_at": dt.utcnow(), "updated_at": dt.utcnow()}},
                 )
                 print(f"[Watch-DB] Batch {batch_id} marked COMPLETED ({done_cnt}/{total}).")
+                # Immediately promote oldest queued batch so cluster never sits idle
+                still_running = await app_main.batch_collection.find_one({"status": "processing"})
+                if not still_running:
+                    nxt = await app_main.batch_collection.find_one_and_update(
+                        {"status": "queued"},
+                        {"$set": {"status": "processing", "started_at": dt.utcnow(), "updated_at": dt.utcnow()}},
+                        sort=[("created_at", 1)],
+                    )
+                    if nxt:
+                        print(f"[Watch-DB] Promoted queued batch {nxt['_id']} ({nxt.get('original_filename')}) -> processing.")
 
     active_tasks = set()
     try:

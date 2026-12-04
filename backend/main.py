@@ -913,7 +913,19 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"Error in _auto_resume_processing_batches: {e}")
 
+    async def _queued_batch_watchdog():
+        while True:
+            try:
+                await asyncio.sleep(15)
+                if batch_collection is not None:
+                    await _promote_next_queued_batch()
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.warning(f"Queued batch watchdog error: {e}")
+
     asyncio.create_task(_auto_resume_processing_batches())
+    watchdog_task = asyncio.create_task(_queued_batch_watchdog())
 
     yield
 
@@ -3008,8 +3020,13 @@ async def _promote_next_queued_batch():
             for rb in running:
                 tot = rb.get("total_urls", 0) or 0
                 done = (rb.get("processed_urls", 0) or 0) + (rb.get("failed_urls", 0) or 0)
-                if tot == 0 or done < tot:
-                    return  # Another batch is still actively running
+                if tot > 0 and done >= tot:
+                    await batch_collection.update_one(
+                        {"_id": rb["_id"], "status": {"$in": ["processing", "running", "in_progress"]}},
+                        {"$set": {"status": BatchStatus.COMPLETED.value, "completed_at": rb.get("completed_at") or dt.utcnow(), "updated_at": dt.utcnow()}},
+                    )
+                    continue
+                return  # Another batch is still actively running
 
             next_batch = await batch_collection.find_one_and_update(
                 {"status": BatchStatus.QUEUED.value},
