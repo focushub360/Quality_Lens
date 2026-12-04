@@ -269,6 +269,15 @@ export default function LiveActivityMonitor() {
                 stage: v.stage?.includes('Paused') ? v.stage : 'Stage Paused: Analysis Paused by Admin'
               };
             }
+            if (v.status === 'queued' || v.worker_slot === 'Waiting in Queue') {
+              return {
+                ...v,
+                status: 'queued',
+                is_queued: true,
+                worker_slot: 'Waiting in Queue',
+                stage: v.stage || 'Queued: Waiting for Active Batch to Finish'
+              };
+            }
             const totalCap = d.live_videos?.concurrency_limit || 2;
             const activeSlotLabel = totalCap > 2
               ? `${totalCap}-Worker Cluster (${v.worker_slot || `Queue #${runningVideos.indexOf(v) + 1}`})`
@@ -297,6 +306,9 @@ export default function LiveActivityMonitor() {
           total_completed_videos_count: d.total_completed_videos_count || totalDbResults
         });
       } else {
+        if (batchesRes.status !== 'fulfilled' && resultsRes.status !== 'fulfilled') {
+          return; // Keep last known good telemetry on transient network/API timeout
+        }
         // Fallback using direct live endpoints
         const rawBatches = batchesRes.status === 'fulfilled' && Array.isArray(batchesRes.value?.data) ? batchesRes.value.data : [];
         const activeB = rawBatches
@@ -1612,9 +1624,21 @@ Projected Finish Time: ~${finishEta.toLocaleTimeString([], { hour: '2-digit', mi
                               sx={{
                                 fontWeight: 800,
                                 fontSize: '0.7rem',
-                                bgcolor: vid.is_paused ? 'rgba(148, 163, 184, 0.12)' : ((vid.worker_slot?.includes('&') || vid.worker_slot?.includes('Cluster')) ? 'rgba(16, 185, 129, 0.15)' : 'rgba(124, 58, 237, 0.1)'),
-                                color: vid.is_paused ? '#64748B' : ((vid.worker_slot?.includes('&') || vid.worker_slot?.includes('Cluster')) ? '#059669' : THEME.accent),
-                                border: vid.is_paused ? '1px dashed #CBD5E1' : ((vid.worker_slot?.includes('&') || vid.worker_slot?.includes('Cluster')) ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(124, 58, 237, 0.2)')
+                                bgcolor: vid.is_paused
+                                  ? 'rgba(148, 163, 184, 0.12)'
+                                  : ((vid.is_queued || vid.status === 'queued' || vid.worker_slot === 'Waiting in Queue')
+                                    ? 'rgba(245, 158, 11, 0.14)'
+                                    : ((vid.worker_slot?.includes('&') || vid.worker_slot?.includes('Cluster')) ? 'rgba(16, 185, 129, 0.15)' : 'rgba(124, 58, 237, 0.1)')),
+                                color: vid.is_paused
+                                  ? '#64748B'
+                                  : ((vid.is_queued || vid.status === 'queued' || vid.worker_slot === 'Waiting in Queue')
+                                    ? '#D97706'
+                                    : ((vid.worker_slot?.includes('&') || vid.worker_slot?.includes('Cluster')) ? '#059669' : THEME.accent)),
+                                border: vid.is_paused
+                                  ? '1px dashed #CBD5E1'
+                                  : ((vid.is_queued || vid.status === 'queued' || vid.worker_slot === 'Waiting in Queue')
+                                    ? '1px dashed rgba(245, 158, 11, 0.5)'
+                                    : ((vid.worker_slot?.includes('&') || vid.worker_slot?.includes('Cluster')) ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(124, 58, 237, 0.2)'))
                               }}
                             />
                           </TableCell>

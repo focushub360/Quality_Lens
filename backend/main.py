@@ -230,6 +230,7 @@ class BatchStatus(str, Enum):
     CANCELLED = "cancelled"
     STOPPING = "stopping"
     PAUSED = "paused"
+    QUEUED = "queued"
 
 # -----------------------------
 # Pydantic Models (SIMPLIFIED - No Dealers)
@@ -352,6 +353,7 @@ class BatchStatusResponse(BaseModel):
     can_cancel: bool = False
     started_at: Optional[dt] = None
     created_at: Optional[dt] = None
+    original_filename: Optional[str] = None
 
 # --- Dashboard Models - SIMPLIFIED ---
 class DealerSummary(BaseModel):
@@ -2994,6 +2996,49 @@ async def _process_single_batch_url_item(
         )
         return False
 
+_batch_promotion_lock = asyncio.Lock()
+
+async def _promote_next_queued_batch():
+    """Promote the oldest queued batch to processing when no active batch is running."""
+    if batch_collection is None:
+        return
+    async with _batch_promotion_lock:
+        try:
+            running = await batch_collection.find({"status": {"$in": ["processing", "running", "in_progress"]}}).to_list(20)
+            for rb in running:
+                tot = rb.get("total_urls", 0) or 0
+                done = (rb.get("processed_urls", 0) or 0) + (rb.get("failed_urls", 0) or 0)
+                if tot == 0 or done < tot:
+                    return  # Another batch is still actively running
+
+            next_batch = await batch_collection.find_one_and_update(
+                {"status": BatchStatus.QUEUED.value},
+                {"$set": {
+                    "status": BatchStatus.PROCESSING.value,
+                    "started_at": dt.utcnow(),
+                    "updated_at": dt.utcnow(),
+                }},
+                sort=[("created_at", 1)],
+            )
+            if not next_batch:
+                return
+
+            next_id = str(next_batch["_id"])
+            batch_cancellation_flags[next_id] = False
+            logger.info(f"Promoting queued batch {next_id} ({next_batch.get('original_filename')}) to processing.")
+            asyncio.create_task(
+                process_batch_urls_async(
+                    next_id,
+                    next_batch.get("urls") or [],
+                    next_batch.get("transcription_language") or "auto",
+                    next_batch.get("target_language") or "en",
+                    next_batch.get("submitted_by_user_id") or "",
+                    next_batch.get("dealer_id"),
+                )
+            )
+        except Exception as e:
+            logger.exception(f"Error promoting next queued batch: {e}")
+
 async def process_batch_urls_async(
     batch_id: str, 
     urls: List[str], 
@@ -3088,6 +3133,7 @@ async def process_batch_urls_async(
             )
             batch_cancellation_flags.pop(batch_id, None)
             active_batch_tasks.pop(batch_id, None)
+            asyncio.create_task(_promote_next_queued_batch())
             return
 
         batch_cancellation_flags.pop(batch_id, None)
@@ -3102,6 +3148,7 @@ async def process_batch_urls_async(
             }}
         )
         logger.info(f"Batch {batch_id} completed successfully.")
+        asyncio.create_task(_promote_next_queued_batch())
 
     except Exception as e:
         logger.exception(f"Batch processing for {batch_id} failed unexpectedly at a high level.")
@@ -3115,6 +3162,7 @@ async def process_batch_urls_async(
                 "updated_at": dt.utcnow()
             }}
         )
+        asyncio.create_task(_promote_next_queued_batch())
 
 def validate_citnow_url(val: Any) -> tuple[bool, str, Optional[str]]:
     """
@@ -3905,8 +3953,13 @@ async def create_bulk_analysis(
             "dealer_user": "Dealer User"
         }.get(submitted_role_str, submitted_role_str.replace("_", " ").title())
 
+        has_active_batch = await batch_collection.find_one({
+            "status": {"$in": ["processing", "running", "in_progress", "pending"]}
+        })
+        initial_batch_status = BatchStatus.QUEUED if has_active_batch else BatchStatus.PENDING
+
         batch_job = {
-            "status": BatchStatus.PENDING,
+            "status": initial_batch_status,
             "total_urls": len(urls),
             "processed_urls": 0,
             "failed_urls": 0,
@@ -3926,10 +3979,18 @@ async def create_bulk_analysis(
         inserted = await batch_collection.insert_one(batch_job)
         batch_id = str(inserted.inserted_id)
         
-        logger.info(f"Created new batch: {batch_id} with {len(urls)} rows by user {current_user.username}.")
+        logger.info(f"Created new batch: {batch_id} ({initial_batch_status.value}) with {len(urls)} rows by user {current_user.username}.")
 
         batch_cancellation_flags[batch_id] = False
         await _store_excel_data_in_chunks(batch_id, file.filename, df)
+
+        if initial_batch_status == BatchStatus.QUEUED:
+            return {
+                "success": True,
+                "batch_id": batch_id,
+                "total_urls": len(urls),
+                "message": f"Queued {file.filename} ({len(urls)} items) — waiting for active batch to finish."
+            }
 
         background_tasks.add_task(
             process_batch_urls_async, 
@@ -4462,7 +4523,8 @@ async def get_bulk_status(batch_id: str, current_user: UserInDB = Depends(get_cu
         "current_url": batch.get("current_url"),
         "can_cancel": can_cancel,
         "started_at": batch.get("started_at"),
-        "created_at": batch.get("created_at")
+        "created_at": batch.get("created_at"),
+        "original_filename": batch.get("original_filename")
     }
 
 @app.get("/bulk-results/{batch_id}")
@@ -6220,6 +6282,9 @@ async def get_live_activity(current_user: UserInDB = Depends(get_current_super_a
             truly_active_batches.append(b)
 
         active_running_batches = [b for b in truly_active_batches if b.get("status") in ["processing", "running", "in_progress"]]
+        if not active_running_batches and any(b.get("status") == "queued" for b in truly_active_batches):
+            asyncio.create_task(_promote_next_queued_batch())
+        truly_active_batches.sort(key=lambda b: (1 if b.get("status") == "queued" else 0, str(b.get("created_at") or "")))
         slot_counter = 1
         for b in truly_active_batches:
             b_id = str(b["_id"])
@@ -6237,6 +6302,9 @@ async def get_live_activity(current_user: UserInDB = Depends(get_current_super_a
             if b_status == "paused":
                 stage_desc = "Stage Paused: Analysis Paused by Admin"
                 worker_slot_label = "Paused Slot"
+            elif b_status == "queued":
+                stage_desc = "Queued: Waiting for Active Batch to Finish"
+                worker_slot_label = "Waiting in Queue"
             else:
                 if pct < 25:
                     stage_desc = "Stage 1: Media Download & FFmpeg Demux"
@@ -6254,7 +6322,7 @@ async def get_live_activity(current_user: UserInDB = Depends(get_current_super_a
                     slot_counter = (slot_counter % CONCURRENCY_LIMIT) + 1
 
             rem_u = max(0, total_u - proc_u)
-            if curr_url or b_status in ["processing", "running", "in_progress", "paused", "pending"]:
+            if curr_url or b_status in ["processing", "running", "in_progress", "paused", "pending", "queued"]:
                 live_in_flight_videos.append({
                     "id": b_id,
                     "video_url": curr_url or f"Batch Ingestion ({proc_u}/{total_u})",

@@ -124,6 +124,7 @@ const LANGS = [
 ];
 export default function BulkUpload() {
   const [file, setFile] = useState(null);
+  const [filesQueue, setFilesQueue] = useState([]);
   const [batchId, setBatchId] = useState(null);
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -584,21 +585,45 @@ export default function BulkUpload() {
   };
 
   const handleFileUpload = async (event) => {
-    const selectedFile = event.target.files?.[0];
-    if (!selectedFile) return;
-    const nameLower = selectedFile.name.toLowerCase();
-    if (nameLower.endsWith('.xlsx') || nameLower.endsWith('.xls')) {
-      setFile(selectedFile);
-      setError('');
-      setValidationData(null);
+    const selectedList = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (selectedList.length === 0) return;
+
+    const validFiles = selectedList.filter((f) => {
+      const n = f.name.toLowerCase();
+      return n.endsWith('.xlsx') || n.endsWith('.xls');
+    });
+
+    if (validFiles.length === 0) {
+      setError('Please upload Excel files (.xlsx or .xls)');
+      return;
+    }
+
+    setFilesQueue(validFiles);
+    setFile(validFiles[0]);
+    setError('');
+    setValidationData(null);
+
+    if (validFiles.length === 1) {
       setExcelPreview({
         totalRows: 'Checking...',
-        message: `File selected: ${selectedFile.name}`
+        message: `File selected: ${validFiles[0].name}`
       });
-      await runValidation(selectedFile);
+      await runValidation(validFiles[0]);
     } else {
-      setError('Please upload an Excel file (.xlsx or .xls)');
+      setExcelPreview({
+        totalRows: `${validFiles.length} files`,
+        message: `${validFiles.length} Excel files ready to queue one by one: ${validFiles.map(f => f.name).join(', ')}`
+      });
     }
+  };
+
+  const handleDropFiles = async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const droppedList = Array.from(event.dataTransfer?.files || []);
+    if (droppedList.length === 0) return;
+    await handleFileUpload({ target: { files: droppedList, value: '' } });
   };
 
   const handleStartClick = () => {
@@ -631,7 +656,8 @@ export default function BulkUpload() {
 
   const executeBulkProcessing = async (skipAlreadyAnalyzed = false) => {
     setDuplicateDialogOpen(false);
-    if (!file) {
+    const uploadList = filesQueue.length > 0 ? filesQueue : (file ? [file] : []);
+    if (uploadList.length === 0) {
       setError('Please select a file first');
       return;
     }
@@ -641,53 +667,72 @@ export default function BulkUpload() {
     setLoading(true);
     setError('');
 
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('target_language', targetLanguage);
-    formData.append('skip_already_analyzed', skipAlreadyAnalyzed ? 'true' : 'false');
-
     try {
-      const response = await api.post('/bulk-analyze', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      let lastBatchId = null;
+      let lastInitialStatus = null;
+      let queuedCount = 0;
 
-      const data = response.data;
-      const newBatchId = data.batch_id;
-      setBatchId(newBatchId);
-      const keys = getStorageKeys(currentUser);
+      for (const currentFile of uploadList) {
+        const formData = new FormData();
+        formData.append('file', currentFile);
+        formData.append('target_language', targetLanguage);
+        formData.append('skip_already_analyzed', skipAlreadyAnalyzed ? 'true' : 'false');
 
-      const initialStatus = {
-        batchId: newBatchId,
-        status: 'processing',
-        total_urls: data.total_urls,
-        processed_urls: 0,
-        target_language: targetLanguage,
-        failed_urls: 0,
-        progress_percentage: 0,
-        filename: file.name,
-        created_at: new Date().toISOString(),
-        dealer_id: currentUser?.dealer_id || null,
-        dealer_name: currentUser?.showroom_name || currentUser?.dealer_id || 'Dealership',
-        submitted_by_user_id: currentUser?._id || currentUser?.id || null,
-        submitted_by_username: currentUser?.username || 'User',
-      };
+        const response = await api.post('/bulk-analyze', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
 
-      if (keys) {
-        localStorage.setItem(keys.trackedId, newBatchId);
-        localStorage.setItem(keys.status, JSON.stringify(initialStatus));
+        const data = response.data;
+        const newBatchId = data.batch_id;
+        lastBatchId = newBatchId;
+        const isQueued = (data.message || '').toLowerCase().includes('queued');
+        if (isQueued) queuedCount++;
+
+        lastInitialStatus = {
+          batchId: newBatchId,
+          status: isQueued ? 'queued' : 'processing',
+          total_urls: data.total_urls,
+          processed_urls: 0,
+          target_language: targetLanguage,
+          failed_urls: 0,
+          progress_percentage: 0,
+          filename: currentFile.name,
+          created_at: new Date().toISOString(),
+          dealer_id: currentUser?.dealer_id || null,
+          dealer_name: currentUser?.showroom_name || currentUser?.dealer_id || 'Dealership',
+          submitted_by_user_id: currentUser?._id || currentUser?.id || null,
+          submitted_by_username: currentUser?.username || 'User',
+        };
+        saveBatchToStorage(lastInitialStatus);
       }
 
-      setStatus(initialStatus);
-      saveBatchToStorage(initialStatus);
+      if (lastBatchId && lastInitialStatus) {
+        setBatchId(lastBatchId);
+        const keys = getStorageKeys(currentUser);
+        if (keys) {
+          localStorage.setItem(keys.trackedId, lastBatchId);
+          localStorage.setItem(keys.status, JSON.stringify(lastInitialStatus));
+        }
+        setStatus(lastInitialStatus);
+        startPolling(lastBatchId, currentUser);
+      }
 
-      // Refresh server list to get canonical saved batch
+      setFile(null);
+      setFilesQueue([]);
+      setExcelPreview(null);
+      setValidationData(null);
+
+      // Refresh server list to get canonical saved batches
       await fetchServerBatches(currentUser);
 
-      startPolling(newBatchId, currentUser);
       showSnackbarMessage(
-        skipAlreadyAnalyzed 
-          ? `Bulk processing started for ${data.total_urls} new items (duplicates skipped)!` 
-          : 'Bulk processing started successfully!', 
+        uploadList.length > 1
+          ? `Uploaded ${uploadList.length} Excel files (${queuedCount} waiting in queue — executing one by one)!`
+          : (queuedCount > 0
+            ? `${uploadList[0].name} added to queue (waiting for active batch to finish)!`
+            : (skipAlreadyAnalyzed
+              ? `Bulk processing started for ${lastInitialStatus?.total_urls} new items (duplicates skipped)!`
+              : 'Bulk processing started successfully!')),
         'success'
       );
 
@@ -1221,6 +1266,8 @@ export default function BulkUpload() {
               {/* File Upload Section */}
               <Paper 
                 elevation={0}
+                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onDrop={handleDropFiles}
                 sx={{ 
                   p: 4, 
                   mb: 4, 
@@ -1259,11 +1306,9 @@ export default function BulkUpload() {
                       borderColor: THEME.primaryDark
                     }
                   }}
-                  disabled={!!batchId && canStopBatch(status?.status)}
                 >
-                  Choose Excel File
-                  <input type="file" hidden accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={handleFileUpload}
-                    disabled={!!batchId && canStopBatch(status?.status)} />
+                  Choose Excel File(s)
+                  <input type="file" hidden multiple accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={handleFileUpload} />
                 </Button>
 
                 {file && (
@@ -1518,7 +1563,6 @@ export default function BulkUpload() {
                     Boolean(validationData?.dealer_validation?.mismatch_detected) || 
                     Boolean(validationData?.link_format_validation?.all_invalid) ||
                     (validationData && validationData.total_urls === 0) ||
-                    (!!batchId && canStopBatch(status?.status)) || 
                     (quotaInfo && (quotaInfo.used_today || 0) >= quotaInfo.daily_limit && quotaInfo.enforce_strict_stop)
                   }
                   sx={{
@@ -1587,6 +1631,106 @@ export default function BulkUpload() {
         </Box>
         ) : (
           <Box sx={{ width: '100%', maxWidth: '1440px' }}>
+            {/* Queue More Excel Files (Drag & Drop or Multi-Select 40+ Files) */}
+            <Paper
+              elevation={0}
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onDrop={handleDropFiles}
+              sx={{
+                p: 2.5,
+                mb: 3,
+                border: `2px dashed ${filesQueue.length > 0 ? THEME.primary : THEME.border}`,
+                borderRadius: 3,
+                backgroundColor: filesQueue.length > 0 ? THEME.primaryUltraLight : THEME.surfaceElevated,
+                transition: 'all 0.2s ease-in-out'
+              }}
+            >
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                  <CloudUpload sx={{ fontSize: 30, color: THEME.primary }} />
+                  <Box>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700, color: THEME.textPrimary }}>
+                      Queue More Excel Files (Drag & Drop or Select Multiple)
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: THEME.textSecondary }}>
+                      Select or drag 40+ `.xlsx` files here — they will wait in queue and execute one by one automatically.
+                    </Typography>
+                  </Box>
+                </Box>
+
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                  <Button
+                    variant="outlined"
+                    component="label"
+                    size="small"
+                    sx={{ borderRadius: 2, fontWeight: 600, borderColor: THEME.primary, color: THEME.primary }}
+                  >
+                    Select Excel File(s)
+                    <input
+                      type="file"
+                      hidden
+                      multiple
+                      accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                      onChange={handleFileUpload}
+                    />
+                  </Button>
+
+                  {filesQueue.length > 0 && (
+                    <>
+                      <Button
+                        variant="contained"
+                        size="small"
+                        startIcon={<PlayArrow />}
+                        disabled={loading}
+                        onClick={() => executeBulkProcessing(false)}
+                        sx={{ borderRadius: 2, fontWeight: 700, background: THEME.gradientPrimary }}
+                      >
+                        {loading ? 'Queueing...' : `Queue ${filesQueue.length} File${filesQueue.length > 1 ? 's' : ''}`}
+                      </Button>
+                      <Button
+                        variant="text"
+                        size="small"
+                        color="inherit"
+                        disabled={loading}
+                        onClick={() => { setFile(null); setFilesQueue([]); setExcelPreview(null); setValidationData(null); }}
+                      >
+                        Clear
+                      </Button>
+                    </>
+                  )}
+                </Box>
+              </Box>
+
+              {filesQueue.length > 0 && (
+                <Box sx={{ mt: 1.5, display: 'flex', flexWrap: 'wrap', gap: 0.75, maxHeight: 110, overflowY: 'auto' }}>
+                  {filesQueue.map((qf, idx) => (
+                    <Chip
+                      key={`${qf.name}-${idx}`}
+                      size="small"
+                      label={`${idx + 1}. ${qf.name}`}
+                      sx={{ fontSize: '0.72rem', fontWeight: 600, bgcolor: THEME.surface, border: `1px solid ${THEME.border}` }}
+                    />
+                  ))}
+                </Box>
+              )}
+
+              {activeBatches.filter(b => b.status === 'queued').length > 0 && (
+                <Box sx={{ mt: 1.5, pt: 1.5, borderTop: `1px dashed ${THEME.border}`, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#D97706', mr: 0.5 }}>
+                    Waiting in Queue ({activeBatches.filter(b => b.status === 'queued').length}):
+                  </Typography>
+                  {activeBatches.filter(b => b.status === 'queued').map((qb) => (
+                    <Chip
+                      key={qb.batchId}
+                      size="small"
+                      label={`${qb.filename || qb.batchId} (${qb.total_urls} URLs)`}
+                      sx={{ fontSize: '0.7rem', fontWeight: 700, bgcolor: 'rgba(245, 158, 11, 0.14)', color: '#D97706', border: '1px dashed rgba(245, 158, 11, 0.5)' }}
+                    />
+                  ))}
+                </Box>
+              )}
+            </Paper>
+
             <Card sx={{
               background: THEME.surfaceElevated,
               border: `1px solid ${THEME.border}`,
@@ -1597,9 +1741,14 @@ export default function BulkUpload() {
               <CardContent sx={{ p: 4 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 3 }}>
                   <Box>
-                    <Typography variant="h6" sx={{ color: THEME.textPrimary, fontWeight: 600, mb: 1 }}>
+                    <Typography variant="h6" sx={{ color: THEME.textPrimary, fontWeight: 600, mb: 0.5 }}>
                       Processing Status
                     </Typography>
+                    {(status.filename || status.original_filename) && (
+                      <Typography variant="body2" sx={{ color: THEME.primaryDark, fontWeight: 700, mb: 0.25 }}>
+                        File: {status.filename || status.original_filename}
+                      </Typography>
+                    )}
                     <Typography variant="body2" sx={{ color: THEME.textSecondary }}>
                       Batch ID: {status.batchId}
                     </Typography>

@@ -27,8 +27,13 @@ export function parseFlexibleDate(input) {
       if (!isNaN(d.getTime())) return d;
     }
 
+    // Naive ISO datetime from backend (dt.utcnow().isoformat() without 'Z') -> treat as UTC
+    const isoTarget = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(trimmed)
+      ? `${trimmed.replace(' ', 'T')}Z`
+      : trimmed;
+
     // Standard ISO / RFC parse
-    const parsed = new Date(trimmed);
+    const parsed = new Date(isoTarget);
     if (!isNaN(parsed.getTime())) {
       return parsed;
     }
