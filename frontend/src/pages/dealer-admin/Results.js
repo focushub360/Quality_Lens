@@ -20,6 +20,7 @@ import autoTable from 'jspdf-autotable';
 import CalendarDateRangePicker from '../../components/common/CalendarDateRangePicker';
 import { formatExecutiveSummary } from '../../utils/summaryFormatter';
 import { formatDate, formatDateTime } from '../../utils/dateFormatter';
+import { useVerifiedTranslation } from '../../utils/languageHelper';
 
 // QualityLens Branding Theme (consistent across dashboard)
 const THEME = {
@@ -196,6 +197,145 @@ const getPersistedResultsCache = () => {
     activityMap: null
   };
 };
+
+function ResultSpeechModalSection({ selectedResult, theme }) {
+  const rawTranscript = typeof selectedResult.transcription === 'string'
+    ? selectedResult.transcription
+    : (selectedResult.transcription?.text || '');
+
+  const rawTrans = selectedResult.translation?.translated_text ||
+    selectedResult.translation?.text ||
+    (typeof selectedResult.translation === 'string' ? selectedResult.translation : '') ||
+    selectedResult.native_english_transcription || '';
+
+  const rawLang = selectedResult.transcription_language || (typeof selectedResult.transcription === 'object' && selectedResult.transcription?.language) || '';
+
+  const { translatedText, langInfo, isTranslating } = useVerifiedTranslation(rawTranscript, rawTrans, rawLang);
+
+  const targetLang = selectedResult.target_language_used ||
+    (typeof selectedResult.translation === 'object' && selectedResult.translation?.target_language) ||
+    'EN';
+
+  const isVisualSummary = translatedText.includes('documents a walkaround') || translatedText.includes('visual inspection walkaround') || /(..+?)\1{4,}/.test(translatedText);
+  const displayTranslation = (!translatedText || isVisualSummary)
+    ? 'No spoken words in video (pure visual inspection walkaround)'
+    : translatedText;
+
+  return (
+    <Grid container spacing={3}>
+      {/* Transcription */}
+      <Grid item xs={12} md={6}>
+        <Card sx={{
+          background: theme.surfaceElevated,
+          border: `1px solid ${theme.border}`,
+          borderRadius: 3,
+          boxShadow: theme.shadowSm,
+          height: '100%'
+        }}>
+          <CardContent sx={{ p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                <Mic sx={{ color: theme.primary, mr: 1.5, fontSize: 20 }} />
+                <Typography variant="h6" sx={{ color: theme.textPrimary, fontWeight: 600 }}>
+                  Transcription (Original Audio)
+                </Typography>
+              </Box>
+              <Chip
+                size="small"
+                label={`Spoken: ${langInfo.label}`}
+                sx={{
+                  fontSize: '0.72rem',
+                  height: 22,
+                  background: theme.primaryUltraLight,
+                  color: theme.primaryDark,
+                  fontWeight: 700,
+                  border: '1px solid rgba(13, 161, 184, 0.25)'
+                }}
+              />
+            </Box>
+            <Paper sx={{
+              p: 2,
+              background: theme.surface,
+              border: `1px solid ${theme.borderLight}`,
+              borderRadius: 2,
+              flex: 1,
+              overflow: 'auto',
+              maxHeight: 300
+            }}>
+              <Typography variant="body2" sx={{
+                color: theme.textPrimary,
+                whiteSpace: 'pre-wrap',
+                lineHeight: 1.6,
+                fontSize: '0.875rem'
+              }}>
+                {rawTranscript || 'No transcription available for this video'}
+              </Typography>
+            </Paper>
+          </CardContent>
+        </Card>
+      </Grid>
+
+      {/* Translation */}
+      <Grid item xs={12} md={6}>
+        <Card sx={{
+          background: theme.surfaceElevated,
+          border: `1px solid ${theme.border}`,
+          borderRadius: 3,
+          boxShadow: theme.shadowSm,
+          height: '100%'
+        }}>
+          <CardContent sx={{ p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                <Translate sx={{ color: theme.accent, mr: 1.5, fontSize: 20 }} />
+                <Typography variant="h6" sx={{ color: theme.textPrimary, fontWeight: 600 }}>
+                  Translation
+                </Typography>
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                {isTranslating && (
+                  <Typography variant="caption" sx={{ color: theme.accent, fontStyle: 'italic', fontSize: '0.72rem' }}>
+                    Translating...
+                  </Typography>
+                )}
+                <Chip
+                  size="small"
+                  label={`Target: ${targetLang.toUpperCase()}`}
+                  sx={{
+                    fontSize: '0.72rem',
+                    height: 22,
+                    background: theme.accentUltraLight,
+                    color: theme.accent,
+                    fontWeight: 700,
+                    border: '1px solid rgba(28, 181, 224, 0.25)'
+                  }}
+                />
+              </Box>
+            </Box>
+            <Paper sx={{
+              p: 2,
+              background: theme.surface,
+              border: `1px solid ${theme.borderLight}`,
+              borderRadius: 2,
+              flex: 1,
+              overflow: 'auto',
+              maxHeight: 300
+            }}>
+              <Typography variant="body2" sx={{
+                color: theme.textPrimary,
+                whiteSpace: 'pre-wrap',
+                lineHeight: 1.6,
+                fontSize: '0.875rem'
+              }}>
+                {displayTranslation}
+              </Typography>
+            </Paper>
+          </CardContent>
+        </Card>
+      </Grid>
+    </Grid>
+  );
+}
 
 export default function Results() {
   const { user: authUser } = useContext(AuthContext);
@@ -2507,137 +2647,8 @@ export default function Results() {
                       </Card>
                     </Grid>
 
-                    {/* Transcription (Original Speech) */}
-                    <Grid item xs={12} md={6}>
-                      <Card sx={{
-                        background: THEME.surfaceElevated,
-                        border: `1px solid ${THEME.border}`,
-                        borderRadius: 3,
-                        boxShadow: THEME.shadowSm,
-                        height: '100%'
-                      }}>
-                        <CardContent sx={{ p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                              <Mic sx={{
-                                color: THEME.primary,
-                                mr: 1.5,
-                                fontSize: 20
-                              }} />
-                              <Typography variant="h6" sx={{
-                                color: THEME.textPrimary,
-                                fontWeight: 600
-                              }}>
-                                Transcription (Original Audio)
-                              </Typography>
-                            </Box>
-                            {selectedResult.transcription_language && (
-                              <Chip
-                                size="small"
-                                label={`Spoken: ${selectedResult.transcription_language.toUpperCase()}`}
-                                sx={{
-                                  fontSize: '0.72rem',
-                                  height: 22,
-                                  background: THEME.primaryUltraLight,
-                                  color: THEME.primary,
-                                  fontWeight: 600
-                                }}
-                              />
-                            )}
-                          </Box>
-                          <Paper sx={{
-                            p: 2,
-                            background: THEME.surface,
-                            border: `1px solid ${THEME.borderLight}`,
-                            borderRadius: 2,
-                            flex: 1,
-                            overflow: 'auto',
-                            maxHeight: 300
-                          }}>
-                            <Typography variant="body2" sx={{
-                              color: THEME.textPrimary,
-                              whiteSpace: 'pre-wrap',
-                              lineHeight: 1.6,
-                              fontSize: '0.875rem'
-                            }}>
-                              {selectedResult.transcription?.text || 'No transcription available for this video'}
-                            </Typography>
-                          </Paper>
-                        </CardContent>
-                      </Card>
-                    </Grid>
-
-                    {/* Translation */}
-                    <Grid item xs={12} md={6}>
-                      <Card sx={{
-                        background: THEME.surfaceElevated,
-                        border: `1px solid ${THEME.border}`,
-                        borderRadius: 3,
-                        boxShadow: THEME.shadowSm,
-                        height: '100%'
-                      }}>
-                        <CardContent sx={{ p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                              <Translate sx={{
-                                color: THEME.accent,
-                                mr: 1.5,
-                                fontSize: 20
-                              }} />
-                              <Typography variant="h6" sx={{
-                                color: THEME.textPrimary,
-                                fontWeight: 600
-                              }}>
-                                Translation
-                              </Typography>
-                            </Box>
-                            {selectedResult.target_language_used && (
-                              <Chip
-                                size="small"
-                                label={`Target: ${selectedResult.target_language_used.toUpperCase()}`}
-                                sx={{
-                                  fontSize: '0.72rem',
-                                  height: 22,
-                                  background: THEME.accentUltraLight,
-                                  color: THEME.accent,
-                                  fontWeight: 600
-                                }}
-                              />
-                            )}
-                          </Box>
-                          <Paper sx={{
-                            p: 2,
-                            background: THEME.surface,
-                            border: `1px solid ${THEME.borderLight}`,
-                            borderRadius: 2,
-                            flex: 1,
-                            overflow: 'auto',
-                            maxHeight: 300
-                          }}>
-                            <Typography variant="body2" sx={{
-                              color: THEME.textPrimary,
-                              whiteSpace: 'pre-wrap',
-                              lineHeight: 1.6,
-                              fontSize: '0.875rem'
-                            }}>
-                              {(() => {
-                                const rawTrans = selectedResult.translation?.translated_text || selectedResult.translation?.text || (typeof selectedResult.translation === 'string' ? selectedResult.translation : '') || selectedResult.native_english_transcription || '';
-                                const rawTranscript = typeof selectedResult.transcription === 'string' ? selectedResult.transcription : (selectedResult.transcription?.text || '');
-                                const spokenLang = ((typeof selectedResult.transcription === 'object' && selectedResult.transcription?.language) || selectedResult.transcription_language || '').toLowerCase();
-                                let txt = rawTrans;
-                                if ((!txt || txt.trim().length < 3) && (spokenLang.includes('en') || spokenLang === '') && rawTranscript.trim().length >= 5) {
-                                  txt = rawTranscript;
-                                }
-                                if (!txt || txt.includes('documents a walkaround') || txt.includes('visual inspection walkaround') || /(..+?)\1{4,}/.test(txt)) {
-                                  return 'No spoken words in video (pure visual inspection walkaround)';
-                                }
-                                return txt;
-                              })()}
-                            </Typography>
-                          </Paper>
-                        </CardContent>
-                      </Card>
-                    </Grid>
+                    {/* Speech & Translation (Auto-detect & verified English translation) */}
+                    <ResultSpeechModalSection selectedResult={selectedResult} theme={THEME} />
                   </Grid>
                 </Box>
               </Box>

@@ -2301,7 +2301,11 @@ async def create_analysis_task(
         "task_id": task_id,
         "status": "pending",
         "citnow_url": citnow_url,
-        "transcription_language": transcription_language,
+        "transcription_language": (
+            results.get("transcription_language")
+            if results.get("transcription_language") and results.get("transcription_language") != "auto"
+            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
+        ),
         "target_language": target_language,
         "submitted_by_user_id": submitted_by_user_id,
         "dealer_id": dealer_id,
@@ -2570,7 +2574,11 @@ async def _run_analysis_pipeline(
         "processing_steps": results.get("processing_steps", []),
         "submitted_by_user_id": submitted_by_user_id,
         "dealer_id": dealer_id, # Store as simple string
-        "transcription_language": transcription_language,
+        "transcription_language": (
+            results.get("transcription_language")
+            if results.get("transcription_language") and results.get("transcription_language") != "auto"
+            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
+        ),
         "target_language_used": target_language,
         "created_at": dt.utcnow(),
         "status": BatchStatus.FAILED if results.get("error_message") else BatchStatus.COMPLETED,
@@ -2842,7 +2850,11 @@ async def _process_single_batch_url_item(
             "input_source": url,
             "error_message": error_message,
             "processing_order": order,
-            "transcription_language": transcription_language,
+            "transcription_language": (
+            results.get("transcription_language")
+            if results.get("transcription_language") and results.get("transcription_language") != "auto"
+            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
+        ),
             "target_language_used": target_language,
             "target_language": target_language,
             "status": BatchStatus.FAILED,
@@ -2920,7 +2932,11 @@ async def _process_single_batch_url_item(
             "input_source": url,
             "error_message": error_message,
             "processing_order": order,
-            "transcription_language": transcription_language,
+            "transcription_language": (
+            results.get("transcription_language")
+            if results.get("transcription_language") and results.get("transcription_language") != "auto"
+            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
+        ),
             "target_language_used": target_language,
             "target_language": target_language,
             "status": BatchStatus.FAILED,
@@ -3907,7 +3923,11 @@ async def create_bulk_analysis(
             "processed_urls": 0,
             "failed_urls": 0,
             "urls": urls,
-            "transcription_language": transcription_language,
+            "transcription_language": (
+            results.get("transcription_language")
+            if results.get("transcription_language") and results.get("transcription_language") != "auto"
+            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
+        ),
             "target_language": target_language,
             "original_filename": file.filename,
             "created_at": dt.utcnow(),
@@ -6071,14 +6091,30 @@ async def get_system_metrics(current_user: UserInDB = Depends(get_current_super_
         except Exception:
             pass
 
+        # Aggregate any active external burst worker nodes (heartbeats seen in last 45s)
+        burst_cores = 0
+        burst_ram_total = 0.0
+        burst_ram_used = 0.0
+        try:
+            if db is not None:
+                cutoff = dt.utcnow() - timedelta(seconds=45)
+                node_docs = await db["worker_nodes"].find({"last_seen": {"$gte": cutoff}}).to_list(100)
+                for nd in node_docs:
+                    burst_cores += int(nd.get("cores") or 0)
+                    burst_ram_total += float(nd.get("ram_total_gb") or 0)
+                    burst_ram_used += float(nd.get("ram_used_gb") or 0)
+                    cpu_val = round(cpu_val + float(nd.get("cpu_used_cores") or 0), 1)
+        except Exception:
+            pass
+
         return {
             "cpu": {
                 "used": cpu_val,
-                "total": cores
+                "total": cores + burst_cores
             },
             "ram": {
-                "used": round(used_ram_gb, 1),
-                "total": round(total_ram_gb, 1)
+                "used": round(used_ram_gb + burst_ram_used, 1),
+                "total": round(total_ram_gb + burst_ram_total, 1)
             },
             "gpu": gpu_info
         }
@@ -6296,7 +6332,31 @@ async def get_live_activity(current_user: UserInDB = Depends(get_current_super_a
                 "resolution": rc.get("resolution_quality") or "720p (HD)"
             })
 
-        active_count = len(live_in_flight_videos)
+        # 5. Aggregate external burst worker nodes (heartbeats seen in last 45s)
+        burst_nodes = []
+        burst_slots = 0
+        burst_active = 0
+        try:
+            if db is not None:
+                cutoff = dt.utcnow() - timedelta(seconds=45)
+                node_docs = await db["worker_nodes"].find({"last_seen": {"$gte": cutoff}}).to_list(100)
+                for nd in node_docs:
+                    s_cnt = int(nd.get("slots") or 0)
+                    a_cnt = int(nd.get("active_slots") or 0)
+                    burst_slots += s_cnt
+                    burst_active += a_cnt
+                    burst_nodes.append({
+                        "id": str(nd.get("_id")),
+                        "hostname": nd.get("hostname") or "worker",
+                        "slots": s_cnt,
+                        "active_slots": a_cnt,
+                    })
+        except Exception as nb_err:
+            logger.debug(f"Could not read worker_nodes: {nb_err}")
+
+        local_active = len(live_in_flight_videos)
+        total_capacity = CONCURRENCY_LIMIT + burst_slots
+        total_active = local_active + burst_active
         return {
             "timestamp": now.isoformat(),
             "active_users": {
@@ -6306,10 +6366,14 @@ async def get_live_activity(current_user: UserInDB = Depends(get_current_super_a
                 "users": formatted_users
             },
             "live_videos": {
-                "active_analyzing_count": active_count,
-                "concurrency_limit": CONCURRENCY_LIMIT,
-                "available_worker_slots": max(0, CONCURRENCY_LIMIT - active_count),
-                "status": "ANALYZING" if active_count > 0 else "IDLE / STANDBY",
+                "active_analyzing_count": total_active,
+                "local_active_count": local_active,
+                "concurrency_limit": total_capacity,
+                "local_concurrency_limit": CONCURRENCY_LIMIT,
+                "available_worker_slots": max(0, total_capacity - total_active),
+                "worker_nodes_count": 1 + len(burst_nodes),
+                "burst_nodes": burst_nodes,
+                "status": "ANALYZING" if total_active > 0 else "IDLE / STANDBY",
                 "in_flight_videos": live_in_flight_videos
             },
             "recent_completed_videos": formatted_recent,

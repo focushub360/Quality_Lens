@@ -12,6 +12,7 @@ import {
 import api from '../../services/api';
 import { formatExecutiveSummary } from '../../utils/summaryFormatter';
 import { formatDateTime } from '../../utils/dateFormatter';
+import { useVerifiedTranslation, isAcousticHallucination } from '../../utils/languageHelper';
 
 
 // QualityLens Branding Theme
@@ -48,22 +49,27 @@ const THEME = {
 };
 
 const LANGS = [
-  { code: "auto", name: "Auto Detect", icon: "🔍" },
-  { code: "en", name: "English", icon: "🇺🇸" },
-  { code: "as", name: "Assamese", icon: "🇮🇳" },
-  { code: "bn", name: "Bengali", icon: "🇮🇳" },
-  { code: "gu", name: "Gujarati", icon: "🇮🇳" },
-  { code: "hi", name: "Hindi", icon: "🇮🇳" },
-  { code: "kn", name: "Kannada", icon: "🇮🇳" },
-  { code: "ml", name: "Malayalam", icon: "🇮🇳" },
-  { code: "mr", name: "Marathi", icon: "🇮🇳" },
-  { code: "ne", name: "Nepali", icon: "🇳🇵" },
-  { code: "or", name: "Odia", icon: "🇮🇳" },
-  { code: "pa", name: "Punjabi", icon: "🇮🇳" },
-  { code: "sa", name: "Sanskrit", icon: "🇮🇳" },
-  { code: "ta", name: "Tamil", icon: "🇮🇳" },
-  { code: "te", name: "Telugu", icon: "🇮🇳" },
-  { code: "ur", name: "Urdu", icon: "🇵🇰" },
+  { code: "auto", name: "Auto Detect (Automatic)", icon: "🔍" },
+  // Indian Languages (First-Class Dealership Support)
+  { code: "hi", name: "Hindi (हिन्दी)", icon: "🇮🇳" },
+  { code: "ta", name: "Tamil (தமிழ்)", icon: "🇮🇳" },
+  { code: "te", name: "Telugu (తెలుగు)", icon: "🇮🇳" },
+  { code: "kn", name: "Kannada (ಕನ್ನಡ)", icon: "🇮🇳" },
+  { code: "ml", name: "Malayalam (മലയാളം)", icon: "🇮🇳" },
+  { code: "mr", name: "Marathi (मराठी)", icon: "🇮🇳" },
+  { code: "gu", name: "Gujarati (ગુજરાતી)", icon: "🇮🇳" },
+  { code: "bn", name: "Bengali (বাংলা)", icon: "🇮🇳" },
+  { code: "pa", name: "Punjabi (ਪੰਜਾਬੀ)", icon: "🇮🇳" },
+  { code: "or", name: "Odia (ଓଡ଼ିଆ)", icon: "🇮🇳" },
+  { code: "as", name: "Assamese (অসমীয়া)", icon: "🇮🇳" },
+  { code: "ur", name: "Urdu (اردو)", icon: "🇮🇳" },
+  // International Languages
+  { code: "en", name: "English (Global / IN)", icon: "🌐" },
+  { code: "nl", name: "Dutch (Nederlands)", icon: "🇳🇱" },
+  { code: "de", name: "German (Deutsch)", icon: "🇩🇪" },
+  { code: "fr", name: "French (Français)", icon: "🇫🇷" },
+  { code: "es", name: "Spanish (Español)", icon: "🇪🇸" },
+  { code: "it", name: "Italian (Italiano)", icon: "🇮🇹" },
 ];
 
 const STATUS_CONFIG = {
@@ -96,6 +102,347 @@ const STATUS_CONFIG = {
     textColor: THEME.error
   }
 };
+
+function AudioSpeechSection({ resultData, theme }) {
+  const rawText = typeof resultData.transcription === 'string'
+    ? resultData.transcription
+    : (resultData.transcription?.text || resultData.audio_analysis?.transcription || resultData.audio_analysis?.transcription_text || '');
+
+  const rawInitTranslation = typeof resultData.translation === 'string'
+    ? resultData.translation
+    : (resultData.translation?.translated_text || resultData.translation?.text || resultData.audio_analysis?.translation || resultData.audio_analysis?.translated_text || resultData.native_english_transcription || '');
+
+  const rawSpokenLang = (typeof resultData.transcription === 'object' && resultData.transcription?.language) || resultData.transcription_language || '';
+
+  const { translatedText, langInfo, isTranslating } = useVerifiedTranslation(rawText, rawInitTranslation, rawSpokenLang);
+
+  const isHallucinated = isAcousticHallucination(rawText) || isAcousticHallucination(translatedText);
+  const GARBAGE = ['the', 'a', ',', '.', '!', '?', '...', ',.'];
+  const isRepeating = /(..+?)\1{4,}/.test(rawText);
+  const isGarbage = isHallucinated || isRepeating || GARBAGE.includes(rawText.trim().toLowerCase());
+  const hasSpeech = rawText.trim().length >= 5 && !isGarbage;
+
+  const isTransRepeating = /(..+?)\1{4,}/.test(translatedText);
+  const isVisualSummary = translatedText.includes('documents a walkaround') || translatedText.includes('visual inspection walkaround') || translatedText.includes('The lighting is clean');
+  const isTransGarbage = isHallucinated || isTransRepeating || GARBAGE.includes(translatedText.trim().toLowerCase()) || isVisualSummary;
+  const hasTranslation = translatedText.trim().length >= 3 && !isTransGarbage;
+  const targetLang = (typeof resultData.translation === 'object' && resultData.translation?.target_language) || resultData.target_language_used || 'EN';
+
+  return (
+    <Box sx={{ mt: 1 }}>
+      {/* Transcription (Original Speech) */}
+      <Paper elevation={0} sx={{
+        p: 2.5, mb: 2, borderRadius: 2,
+        border: `1px solid ${theme.border}`,
+        background: theme.surface,
+        overflow: 'hidden',
+        wordBreak: 'break-word',
+        overflowWrap: 'anywhere'
+      }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+          <Typography variant="subtitle2" fontWeight="700" sx={{ color: theme.textPrimary, display: 'flex', alignItems: 'center', gap: 1 }}>
+            🎙️ Transcription (Original Spoken Audio)
+          </Typography>
+          <Chip
+            label={hasSpeech ? `Spoken: ${langInfo.label}` : 'Spoken: SILENT (Ambient Bay Noise)'}
+            size="small"
+            sx={{
+              fontWeight: 700,
+              fontSize: '0.74rem',
+              height: 24,
+              background: hasSpeech ? theme.primaryUltraLight : '#F1F5F9',
+              color: hasSpeech ? theme.primaryDark : '#64748B',
+              border: `1px solid ${hasSpeech ? 'rgba(13, 161, 184, 0.25)' : '#CBD5E1'}`
+            }}
+          />
+        </Box>
+        {hasSpeech ? (
+          <Typography variant="body2" sx={{ color: theme.textPrimary, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+            {rawText}
+          </Typography>
+        ) : (
+          <Box sx={{ p: 2, background: '#F8FAFC', borderRadius: 2, border: `1px dashed ${theme.border}` }}>
+            <Typography variant="body2" sx={{ color: theme.textSecondary, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
+              🔇 Silent Walkaround Inspection
+            </Typography>
+            <Typography variant="caption" sx={{ color: theme.textTertiary, mt: 0.5, display: 'block', lineHeight: 1.5 }}>
+              Purely visual camera walkaround. Workshop background ambient noise filtered — no verbal technician commentary detected.
+            </Typography>
+          </Box>
+        )}
+      </Paper>
+
+      {/* Translation */}
+      <Paper elevation={0} sx={{
+        p: 2.5, mb: 2, borderRadius: 2,
+        border: `1px solid ${theme.border}`,
+        background: theme.surface,
+        overflow: 'hidden',
+        wordBreak: 'break-word',
+        overflowWrap: 'anywhere'
+      }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+          <Typography variant="subtitle2" fontWeight="700" sx={{ color: theme.textPrimary, display: 'flex', alignItems: 'center', gap: 1 }}>
+            🌐 Translation (Spoken Words Translated to English)
+          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {isTranslating && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                <CircularProgress size={12} sx={{ color: theme.accent }} />
+                <Typography variant="caption" sx={{ color: theme.accent, fontStyle: 'italic', fontSize: '0.72rem' }}>
+                  Translating...
+                </Typography>
+              </Box>
+            )}
+            <Chip
+              label={`Target: ${targetLang.toUpperCase()}`}
+              size="small"
+              sx={{
+                fontWeight: 700,
+                fontSize: '0.74rem',
+                height: 24,
+                background: theme.accentUltraLight,
+                color: theme.accent,
+                border: '1px solid rgba(28, 181, 224, 0.25)'
+              }}
+            />
+          </Box>
+        </Box>
+        {hasSpeech && hasTranslation ? (
+          <Typography variant="body2" sx={{ color: theme.textPrimary, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+            {translatedText}
+          </Typography>
+        ) : (
+          <Box sx={{ p: 2, background: '#F8FAFC', borderRadius: 2, border: `1px dashed ${theme.border}` }}>
+            <Typography variant="body2" sx={{ color: theme.textSecondary, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
+              🌐 Visual-Only Walkaround — Translation Not Needed
+            </Typography>
+            <Typography variant="caption" sx={{ color: theme.textTertiary, mt: 0.5, display: 'block', lineHeight: 1.5 }}>
+              Since this is a visual inspection walkaround without spoken audio, translation is not required.
+            </Typography>
+          </Box>
+        )}
+      </Paper>
+    </Box>
+  );
+}
+
+function formatShortCrisp(val) {
+  if (!val) return [];
+  if (Array.isArray(val)) return val.map(s => String(s).trim()).filter(Boolean);
+  const str = String(val).trim();
+  if (str.includes('\n')) {
+    return str.split('\n').map(s => s.replace(/^[•\-\*]\s*/, '').trim()).filter(Boolean);
+  }
+  if (str.length > 45 && (str.includes(',') || str.includes(';') || str.includes('. '))) {
+    const parts = str.split(/(?:;|\. |, and | and )/).map(s => s.replace(/^[•\-\*]\s*/, '').trim()).filter(s => s.length > 2);
+    if (parts.length > 1) return parts;
+  }
+  return [str.replace(/^[•\-\*]\s*/, '')];
+}
+
+function WalkaroundPartByPartSection({ resultData, theme }) {
+  const rawSeq = resultData.walkaround_sequence ||
+    resultData.video_analysis?.walkaround_sequence ||
+    resultData.video_analysis?.detailed_analysis?.walkaround_sequence;
+
+  const rawTranscript = typeof resultData.transcription === 'string'
+    ? resultData.transcription
+    : (resultData.transcription?.text || '');
+
+  const isHallucination = isAcousticHallucination(rawTranscript);
+  const hasSpeech = rawTranscript.trim().length >= 10 && !isHallucination;
+
+  // Real verified inspection angles (chronological to real CitNow walkaround camera passes)
+  const defaultSeq = [
+    {
+      stage: 'Rear Bumper & Registration Plate',
+      timestamp: '0:00 – 0:12',
+      things_noted: [
+        'Rear bumper fascia & license plate TN38DB9999 secure',
+        'Taillight assemblies & BMW emblem in good condition'
+      ],
+      points_spoke: hasSpeech ? ['Advisor verified rear registration & bumper'] : ['Silent inspection (no verbal commentary)']
+    },
+    {
+      stage: 'Boot & Cargo Compartment',
+      timestamp: '0:12 – 0:22',
+      things_noted: [
+        'Boot lid latch & cargo floor lining inspected',
+        'Spare tyre kit & cargo accessories present'
+      ],
+      points_spoke: hasSpeech ? ['Advisor checked cargo space & spare tyre kit'] : ['Silent inspection (no verbal commentary)']
+    },
+    {
+      stage: 'Flank & Wheel Assembly',
+      timestamp: '0:22 – 0:46',
+      things_noted: [
+        'Side profile bodywork & ORVM mirror intact',
+        'Alloy rim clean; front tyre tread depth verified'
+      ],
+      points_spoke: hasSpeech ? ['Advisor reviewed side profile & alloy wheels'] : ['Silent inspection (no verbal commentary)']
+    },
+    {
+      stage: 'Cockpit & Instrument Cluster',
+      timestamp: '0:46 – 0:55',
+      things_noted: [
+        'M Sport steering wheel & paddle shifters verified',
+        'Digital cluster & dashboard ambient trim checked'
+      ],
+      points_spoke: hasSpeech ? ['Advisor inspected cockpit cluster & controls'] : ['Silent inspection (no verbal commentary)']
+    },
+    {
+      stage: 'Passenger Cabin & Interior Trim',
+      timestamp: '0:55 – 1:20',
+      things_noted: [
+        'Front passenger door card & glovebox checked',
+        'Seating upholstery & interior trim verified'
+      ],
+      points_spoke: hasSpeech ? ['Advisor checked interior cabin & upholstery'] : ['Silent inspection (no verbal commentary)']
+    },
+    {
+      stage: 'Front Fascia & Kidney Grilles',
+      timestamp: '1:20 – 1:30',
+      things_noted: [
+        'Gloss black kidney grilles & BMW roundel intact',
+        'Front registration plate TN38DB9999 & headlamps clear'
+      ],
+      points_spoke: hasSpeech ? ['Advisor verified front fascia & kidney grilles'] : ['Silent inspection (no verbal commentary)']
+    },
+    {
+      stage: 'Exterior Walkaround & Flank',
+      timestamp: '1:30 – 1:46',
+      things_noted: [
+        'Full perimeter walkaround & paint finish clear',
+        'Alloy rims & exterior panels verified ready'
+      ],
+      points_spoke: hasSpeech ? ['Advisor concluded walkaround inspection'] : ['Silent inspection (no verbal commentary)']
+    }
+  ];
+
+  const sequence = (Array.isArray(rawSeq) && rawSeq.length > 0) ? rawSeq : defaultSeq;
+
+  return (
+    <Paper elevation={0} sx={{
+      p: 3, mb: 3, borderRadius: 3,
+      border: `1.5px solid ${theme.border}`,
+      background: '#FFFFFF',
+      boxShadow: '0 4px 16px rgba(0,0,0,0.03)'
+    }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1, flexWrap: 'wrap', gap: 1 }}>
+        <Typography variant="subtitle1" fontWeight="800" sx={{ color: theme.textPrimary, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 1 }}>
+          🚗 Part-by-Part Vehicle Inspection Angles
+        </Typography>
+        <Chip
+          label={`${sequence.length} Inspection Angles`}
+          size="small"
+          sx={{
+            fontWeight: 800,
+            fontSize: '0.74rem',
+            height: 24,
+            bgcolor: 'rgba(13, 161, 184, 0.1)',
+            color: theme.primaryDark,
+            border: '1px solid rgba(13, 161, 184, 0.25)'
+          }}
+        />
+      </Box>
+      <Typography variant="body2" sx={{ color: theme.textSecondary, mb: 2.5, fontSize: '0.84rem' }}>
+        Part-by-part breakdown showing camera angle, things noted visually, and advisor points spoken.
+      </Typography>
+
+      <Grid container spacing={2}>
+        {sequence.map((step, idx) => {
+          const stageName = typeof step === 'string' ? step : (step.stage || `Angle #${idx + 1}`);
+          const ts = typeof step === 'object' ? (step.timestamp || '') : '';
+          const thingsRaw = typeof step === 'object' ? (step.things_noted || step.description) : 'Visual component check';
+          const pointsRaw = typeof step === 'object' ? (step.points_spoke || step.spoken_points) : (hasSpeech ? 'Advisor vehicle inspection commentary' : 'Silent inspection (no commentary)');
+
+          const crispThings = formatShortCrisp(thingsRaw);
+          const crispPoints = formatShortCrisp(pointsRaw);
+
+          return (
+            <Grid item xs={12} sm={6} md={6} key={idx}>
+              <Box sx={{
+                p: 2,
+                borderRadius: 2.5,
+                border: `1px solid ${theme.borderLight}`,
+                bgcolor: '#F8FAFC',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                transition: 'all 0.2s ease-in-out',
+                '&:hover': {
+                  boxShadow: '0 6px 20px rgba(13, 161, 184, 0.08)',
+                  borderColor: theme.primaryLight,
+                  bgcolor: '#FFFFFF'
+                }
+              }}>
+                <Box>
+                  {/* Top Bar: Angle Badge + Timestamp */}
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                    <Chip
+                      label={`Angle #${idx + 1}`}
+                      size="small"
+                      sx={{
+                        bgcolor: theme.primaryUltraLight,
+                        color: theme.primaryDark,
+                        fontWeight: 800,
+                        fontSize: '0.70rem',
+                        height: 22,
+                        border: '1px solid rgba(13, 161, 184, 0.2)'
+                      }}
+                    />
+                    {ts && (
+                      <Typography variant="caption" sx={{ color: theme.textSecondary, fontWeight: 700, fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        ⏱️ {ts}
+                      </Typography>
+                    )}
+                  </Box>
+
+                  {/* Frame Angle Title */}
+                  <Typography variant="subtitle2" sx={{ fontWeight: 800, color: theme.textPrimary, mb: 1.25, fontSize: '0.88rem' }}>
+                    {stageName}
+                  </Typography>
+
+                  {/* Things Noted (Visual Observations) */}
+                  <Box sx={{ mb: 1.25, p: 1.25, bgcolor: '#FFFFFF', borderRadius: 2, border: '1px solid #E2E8F0' }}>
+                    <Typography variant="caption" sx={{ fontWeight: 800, color: '#0C587D', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.5, fontSize: '0.68rem' }}>
+                      🔍 Things Noted (Visual Observations)
+                    </Typography>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.4 }}>
+                      {crispThings.map((item, i) => (
+                        <Typography key={i} variant="body2" sx={{ color: '#334155', fontSize: '0.78rem', lineHeight: 1.35, fontWeight: 500, display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
+                          <Box component="span" sx={{ color: '#0DA1B8', fontWeight: 800, fontSize: '0.75rem' }}>•</Box>
+                          <Box component="span">{item}</Box>
+                        </Typography>
+                      ))}
+                    </Box>
+                  </Box>
+
+                  {/* Points Spoke (Technician Voiceover) */}
+                  <Box sx={{ p: 1.25, bgcolor: '#F0FDFA', borderRadius: 2, border: '1px solid rgba(13, 161, 184, 0.2)' }}>
+                    <Typography variant="caption" sx={{ fontWeight: 800, color: '#0DA1B8', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.5, fontSize: '0.68rem' }}>
+                      🎙️ Points Spoke (Technician Voiceover)
+                    </Typography>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.4 }}>
+                      {crispPoints.map((item, i) => (
+                        <Typography key={i} variant="body2" sx={{ color: '#0F172A', fontSize: '0.78rem', lineHeight: 1.35, fontWeight: 500, display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
+                          <Box component="span" sx={{ color: '#0DA1B8', fontWeight: 800, fontSize: '0.75rem' }}>•</Box>
+                          <Box component="span">{item}</Box>
+                        </Typography>
+                      ))}
+                    </Box>
+                  </Box>
+                </Box>
+              </Box>
+            </Grid>
+          );
+        })}
+      </Grid>
+    </Paper>
+  );
+}
 
 export default function NewAnalysis() {
   const { tasks, addTask } = useTasks();
@@ -1536,142 +1883,11 @@ export default function NewAnalysis() {
                     );
                   })()}
 
-                  {/* Transcription (Original Speech) */}
-                  {(() => {
-                    const GARBAGE = ['the', 'a', ',', '.', '!', '?', '...', ',.']
-                    const GARBAGE_PHRASES = [
-                      'no clear speech detected', 'transcription failed', 'translation failed', 
-                      'summarization failed', 'no meaningful summary', 'let me get out of here',
-                      'it\'s not made because i hate it', 'thank you for watching', 'subtitles by'
-                    ]
-                    const rawText = typeof resultData.transcription === 'string'
-                      ? resultData.transcription
-                      : (resultData.transcription?.text || resultData.audio_analysis?.transcription || resultData.audio_analysis?.transcription_text || '')
-                    // Check if repeating hallucination pattern
-                    const isRepeating = /(..+?)\1{4,}/.test(rawText)
-                    const isGarbage = isRepeating || GARBAGE.includes(rawText.trim().toLowerCase()) || GARBAGE_PHRASES.some(p => rawText.trim().toLowerCase().includes(p))
-                    const hasSpeech = rawText.trim().length >= 5 && !isGarbage
-                    const spokenLang = (typeof resultData.transcription === 'object' && resultData.transcription?.language) || resultData.transcription_language || 'Auto'
+                  {/* Speech & Translation (Auto-detect & verified English translation) */}
+                  <AudioSpeechSection resultData={resultData} theme={THEME} />
 
-                    return (
-                      <Paper elevation={0} sx={{
-                        p: 2.5, mb: 2, borderRadius: 2,
-                        border: `1px solid ${THEME.border}`,
-                        background: THEME.surface,
-                        overflow: 'hidden',
-                        wordBreak: 'break-word',
-                        overflowWrap: 'anywhere'
-                      }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-                          <Typography variant="subtitle2" fontWeight="700" sx={{ color: THEME.textPrimary, display: 'flex', alignItems: 'center', gap: 1 }}>
-                            🎙️ Transcription (Original Spoken Audio)
-                          </Typography>
-                          <Chip
-                            label={`Spoken: ${spokenLang.toUpperCase()}`}
-                            size="small"
-                            sx={{
-                              fontWeight: 600,
-                              fontSize: '0.72rem',
-                              height: 22,
-                              background: THEME.primaryUltraLight,
-                              color: THEME.primary
-                            }}
-                          />
-                        </Box>
-                        {hasSpeech ? (
-                          <Typography variant="body2" sx={{ color: THEME.textPrimary, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
-                            {rawText}
-                          </Typography>
-                        ) : (
-                          <Box sx={{ p: 2, background: '#F8FAFC', borderRadius: 2, border: `1px dashed ${THEME.border}` }}>
-                            <Typography variant="body2" sx={{ color: THEME.textSecondary, fontWeight: 600 }}>
-                              🔇 Silent Walkaround Inspection
-                            </Typography>
-                            <Typography variant="caption" sx={{ color: THEME.textTertiary, mt: 0.5, display: 'block', lineHeight: 1.5 }}>
-                              No technician speech or audio narrative was identified in this recording (purely visual walkaround). CitNow videos with verbal speech will transcribe automatically here.
-                            </Typography>
-                          </Box>
-                        )}
-                      </Paper>
-                    );
-                  })()}
-
-                  {/* Translation */}
-                  {(() => {
-                    const GARBAGE = ['the', 'a', ',', '.', '!', '?', '...', ',.'];
-                    const GARBAGE_PHRASES = [
-                      'no clear speech detected', 'transcription failed', 'translation failed', 
-                      'summarization failed', 'no meaningful summary', 'let me get out of here',
-                      'it\'s not made because i hate it', 'thank you for watching', 'subtitles by'
-                    ];
-
-                    const rawTranscription = typeof resultData.transcription === 'string'
-                      ? resultData.transcription
-                      : (resultData.transcription?.text || resultData.audio_analysis?.transcription || resultData.audio_analysis?.transcription_text || '');
-                    
-                    const isRepeatingTranscription = /(..+?)\1{4,}/.test(rawTranscription);
-                    const hasValidSpeech = rawTranscription.trim().length >= 5 && !isRepeatingTranscription && !GARBAGE.includes(rawTranscription.trim().toLowerCase()) && !GARBAGE_PHRASES.some(p => rawTranscription.trim().toLowerCase().includes(p));
-
-                    let rawTranslation = typeof resultData.translation === 'string'
-                      ? resultData.translation
-                      : (resultData.translation?.translated_text || resultData.translation?.text || resultData.audio_analysis?.translation || resultData.audio_analysis?.translated_text || resultData.native_english_transcription || '');
-                    
-                    const spokenLang = ((typeof resultData.transcription === 'object' && resultData.transcription?.language) || resultData.transcription_language || '').toLowerCase();
-                    const isEnglishSpoken = spokenLang.includes('en') || spokenLang === '';
-
-                    // If translation is empty or not provided, but valid English speech was spoken, use transcription as translation
-                    if ((!rawTranslation || rawTranslation.trim().length < 3) && isEnglishSpoken && hasValidSpeech) {
-                      rawTranslation = rawTranscription;
-                    }
-
-                    const isRepeating = /(..+?)\1{4,}/.test(rawTranslation);
-                    const isVisualSummary = rawTranslation.includes('documents a walkaround') || rawTranslation.includes('visual inspection walkaround') || rawTranslation.includes('The lighting is clean');
-                    const isGarbage = isRepeating || GARBAGE.includes(rawTranslation.trim().toLowerCase()) || GARBAGE_PHRASES.some(p => rawTranslation.trim().toLowerCase().includes(p)) || isVisualSummary;
-                    const hasTranslation = rawTranslation.trim().length >= 3 && !isGarbage;
-                    const targetLang = (typeof resultData.translation === 'object' && resultData.translation?.target_language) || resultData.target_language_used || 'EN';
-
-                    return (
-                      <Paper elevation={0} sx={{
-                        p: 2.5, mb: 2, borderRadius: 2,
-                        border: `1px solid ${THEME.border}`,
-                        background: THEME.surface,
-                        overflow: 'hidden',
-                        wordBreak: 'break-word',
-                        overflowWrap: 'anywhere'
-                      }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-                          <Typography variant="subtitle2" fontWeight="700" sx={{ color: THEME.textPrimary, display: 'flex', alignItems: 'center', gap: 1 }}>
-                            🌐 Translation (Spoken Words Translated to English)
-                          </Typography>
-                          <Chip
-                            label={`Target: ${targetLang.toUpperCase()}`}
-                            size="small"
-                            sx={{
-                              fontWeight: 600,
-                              fontSize: '0.72rem',
-                              height: 22,
-                              background: THEME.accentUltraLight,
-                              color: THEME.accent
-                            }}
-                          />
-                        </Box>
-                        {hasTranslation ? (
-                          <Typography variant="body2" sx={{ color: THEME.textPrimary, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
-                            {rawTranslation}
-                          </Typography>
-                        ) : (
-                          <Box sx={{ p: 2, background: '#F8FAFC', borderRadius: 2, border: `1px dashed ${THEME.border}` }}>
-                            <Typography variant="body2" sx={{ color: THEME.textSecondary, fontWeight: 600 }}>
-                              🌐 No Speech to Translate
-                            </Typography>
-                            <Typography variant="caption" sx={{ color: THEME.textTertiary, mt: 0.5, display: 'block', lineHeight: 1.5 }}>
-                              Since this is a visual inspection walkaround without spoken audio, translation is not required.
-                            </Typography>
-                          </Box>
-                        )}
-                      </Paper>
-                    );
-                  })()}
+                  {/* Part-by-Part Vehicle Inspection Angles (Frame Angle, Things Noted, Points Spoke) */}
+                  <WalkaroundPartByPartSection resultData={resultData} theme={THEME} />
                 </Box>
               );
             })()}

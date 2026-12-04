@@ -1101,17 +1101,17 @@ Projected Finish Time: ~${finishEta.toLocaleTimeString([], { hour: '2-digit', mi
             </Typography>
 
             <Typography variant="caption" sx={{ color: THEME.textSecondary, display: 'block', mb: 1.5, lineHeight: 1.3 }}>
-              {liveData.live_videos?.active_analyzing_count > 0 ? (
-                <>Processing CitNow video feeds concurrently on <strong>Worker #1 & #2</strong>.</>
+              {(liveData.live_videos?.active_analyzing_count || 0) > 0 ? (
+                <>Processing CitNow feeds across <strong>{liveData.live_videos?.concurrency_limit ?? 2} worker slots</strong> ({liveData.live_videos?.worker_nodes_count ?? 1} node{(liveData.live_videos?.worker_nodes_count ?? 1) > 1 ? 's' : ''}).</>
               ) : (
-                <>All <strong>2 concurrent worker slots</strong> are on standby, ready for ingestion.</>
+                <>All <strong>{liveData.live_videos?.concurrency_limit ?? 2} concurrent worker slots</strong> are on standby, ready for ingestion.</>
               )}
             </Typography>
           </Box>
 
           <Box sx={{ pt: 1, borderTop: `1px dashed ${THEME.border}`, display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: THEME.textSecondary }}>
-            <span>Available Slots: <strong>{liveData.live_videos?.available_worker_slots ?? 2} / 2</strong></span>
-            <span>Limit: <strong>CONCURRENCY_LIMIT=2</strong></span>
+            <span>Available Slots: <strong>{liveData.live_videos?.available_worker_slots ?? 2} / {liveData.live_videos?.concurrency_limit ?? 2}</strong></span>
+            <span>Capacity: <strong>{liveData.live_videos?.worker_nodes_count ?? 1} Node{(liveData.live_videos?.worker_nodes_count ?? 1) > 1 ? 's' : ''} ({liveData.live_videos?.concurrency_limit ?? 2} Slots)</strong></span>
           </Box>
         </Card>
 

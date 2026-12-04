@@ -4,7 +4,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Box,
   Card,
-  CardContent,
   TextField,
   Button,
   Typography,
@@ -14,7 +13,7 @@ import {
   Snackbar,
   Alert
 } from '@mui/material';
-import { Lock, Person, Business, Visibility, VisibilityOff } from '@mui/icons-material';
+import { Lock, Person, Visibility, VisibilityOff } from '@mui/icons-material';
 import { AuthContext } from '../../contexts/AuthContext';
 import { isProTechExperience } from '../../utils/uiExperience';
 
@@ -159,221 +158,256 @@ export default function LoginPage() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: `linear-gradient(135deg, #061e38 0%, #086b8f 50%, #00b4db 100%)`,
         backgroundImage: `
-          radial-gradient(at 0% 0%, rgba(0, 180, 219, 0.25) 0, transparent 50%),
-          radial-gradient(at 100% 0%, rgba(28, 181, 224, 0.2) 0, transparent 50%),
-          radial-gradient(at 100% 100%, rgba(0, 180, 219, 0.25) 0, transparent 50%),
-          radial-gradient(at 0% 100%, rgba(28, 181, 224, 0.2) 0, transparent 50%)
+          linear-gradient(180deg, rgba(15, 23, 42, 0.32) 0%, rgba(15, 23, 42, 0.10) 40%, rgba(15, 23, 42, 0.48) 100%),
+          url(/assets/bmw_luxury_banner.png)
         `,
-        p: 2,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center 54%',
+        backgroundRepeat: 'no-repeat',
+        p: { xs: 2, sm: 3 },
         position: 'relative',
-        overflow: 'hidden',
-        '&::before': {
-          content: '""',
-          position: 'absolute',
-          width: '200%',
-          height: '200%',
-          top: '-50%',
-          left: '-50%',
-          background: `radial-gradient(circle, rgba(255,255,255,0.03) 1px, transparent 1px)`,
-          backgroundSize: '32px 32px',
-          transform: 'rotate(15deg)',
-          zIndex: 0
-        }
+        overflow: 'hidden'
       }}
     >
-
-
-      <Fade in timeout={800}>
+      {/* Crisp, Ultra-Clean Glassmorphism Card */}
+      <Fade in timeout={500}>
         <Card
           elevation={0}
           sx={{
             width: '100%',
-            maxWidth: 460,
-            borderRadius: 6,
-            background: 'rgba(255, 255, 255, 0.9)',
+            maxWidth: 410,
+            borderRadius: '24px',
+            background: 'rgba(255, 255, 255, 0.94)',
             backdropFilter: 'blur(20px)',
-            border: '1px solid rgba(255, 255, 255, 0.3)',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+            WebkitBackdropFilter: 'blur(20px)',
+            border: '1px solid rgba(255, 255, 255, 0.9)',
+            boxShadow: '0 24px 60px -12px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.7)',
+            p: { xs: 3.5, sm: 4.5 },
             position: 'relative',
             zIndex: 1,
-            overflow: 'visible'
+            transition: 'all 0.3s ease'
           }}
         >
-          <CardContent sx={{ p: { xs: 4, sm: 6 } }}>
-            {/* Header - Logo Only */}
-            <Box sx={{ textAlign: 'center', mb: 5 }}>
-              <Box
-                component="img"
-                src="/qualitylens-logo.png"
-                alt="QualityLens Logo"
+          {/* Logo & Crisp Headline */}
+          <Box sx={{ textAlign: 'center', mb: 3 }}>
+            <Box
+              component="img"
+              src="/qualitylens-logo.png"
+              alt="QualityLens Logo"
+              sx={{
+                width: 'auto',
+                height: 52,
+                objectFit: 'contain',
+                filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.06))',
+                cursor: 'pointer',
+                transition: 'transform 0.2s ease',
+                '&:hover': { transform: 'scale(1.03)' }
+              }}
+            />
+
+            <Typography
+              variant="body2"
+              sx={{
+                color: '#1E293B',
+                mt: 1.5,
+                fontWeight: 700,
+                fontSize: '0.92rem',
+                letterSpacing: '-0.01em'
+              }}
+            >
+              Sign in to your dealership analytics
+            </Typography>
+            <Typography
+              variant="caption"
+              sx={{
+                color: '#64748B',
+                display: 'block',
+                mt: 0.25,
+                fontWeight: 500,
+                fontSize: '0.78rem'
+              }}
+            >
+              Enter your credentials to access the platform
+            </Typography>
+          </Box>
+
+          {/* Form */}
+          <form onSubmit={onSubmit} noValidate>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+              <TextField
+                label="Username or Email"
+                name="username"
+                fullWidth
+                size="medium"
+                value={form.username}
+                onChange={handleChange}
+                autoComplete="username"
+                inputRef={usernameRef}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Person sx={{ color: THEME.primaryDark, fontSize: 20 }} />
+                    </InputAdornment>
+                  ),
+                }}
                 sx={{
-                  width: 'auto',
-                  height: 76,
-                  objectFit: 'contain',
-                  filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.05))',
-                  transition: 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)', // Smooth elastic bounce
-                  cursor: 'pointer',
-                  '&:hover': {
-                    transform: 'scale(1.15)', // Much bigger pop-up zoom
-                    filter: 'drop-shadow(0 12px 20px rgba(0,0,0,0.1))'
+                  '& .MuiOutlinedInput-root': {
+                    borderRadius: '12px',
+                    backgroundColor: '#FFFFFF',
+                    color: '#0F172A',
+                    fontSize: '0.92rem',
+                    fontWeight: 500,
+                    transition: 'all 0.2s ease',
+                    '& fieldset': {
+                      borderColor: '#CBD5E1',
+                      borderWidth: '1.5px'
+                    },
+                    '&:hover fieldset': {
+                      borderColor: THEME.primary
+                    },
+                    '&.Mui-focused fieldset': {
+                      borderColor: THEME.primaryDark,
+                      borderWidth: '2px'
+                    },
+                    '&.Mui-focused': {
+                      boxShadow: '0 0 0 4px rgba(12, 88, 125, 0.12)'
+                    }
+                  },
+                  '& .MuiInputLabel-root': {
+                    color: '#475569',
+                    fontWeight: 600,
+                    fontSize: '0.88rem',
+                    '&.Mui-focused': {
+                      color: THEME.primaryDark
+                    }
                   }
                 }}
               />
+
+              <TextField
+                label="Password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                fullWidth
+                size="medium"
+                value={form.password}
+                onChange={handleChange}
+                autoComplete="current-password"
+                inputRef={passwordRef}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Lock sx={{ color: THEME.primaryDark, fontSize: 20 }} />
+                    </InputAdornment>
+                  ),
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        onClick={() => setShowPassword(!showPassword)}
+                        edge="end"
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        tabIndex={-1}
+                        size="small"
+                        sx={{ color: '#64748B' }}
+                      >
+                        {showPassword ? <VisibilityOff sx={{ fontSize: 19 }} /> : <Visibility sx={{ fontSize: 19 }} />}
+                      </IconButton>
+                    </InputAdornment>
+                  )
+                }}
+                sx={{
+                  '& .MuiOutlinedInput-root': {
+                    borderRadius: '12px',
+                    backgroundColor: '#FFFFFF',
+                    color: '#0F172A',
+                    fontSize: '0.92rem',
+                    fontWeight: 500,
+                    transition: 'all 0.2s ease',
+                    '& fieldset': {
+                      borderColor: '#CBD5E1',
+                      borderWidth: '1.5px'
+                    },
+                    '&:hover fieldset': {
+                      borderColor: THEME.primary
+                    },
+                    '&.Mui-focused fieldset': {
+                      borderColor: THEME.primaryDark,
+                      borderWidth: '2px'
+                    },
+                    '&.Mui-focused': {
+                      boxShadow: '0 0 0 4px rgba(12, 88, 125, 0.12)'
+                    }
+                  },
+                  '& .MuiInputLabel-root': {
+                    color: '#475569',
+                    fontWeight: 600,
+                    fontSize: '0.88rem',
+                    '&.Mui-focused': {
+                      color: THEME.primaryDark
+                    }
+                  }
+                }}
+              />
+
+              <Button
+                type="submit"
+                fullWidth
+                disabled={loading}
+                sx={{
+                  mt: 0.5,
+                  py: 1.4,
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                  fontSize: '0.98rem',
+                  letterSpacing: '0.01em',
+                  textTransform: 'none',
+                  background: `linear-gradient(135deg, ${THEME.primaryDark} 0%, ${THEME.primary} 100%)`,
+                  color: '#FFFFFF',
+                  boxShadow: '0 4px 16px rgba(12, 88, 125, 0.32)',
+                  transition: 'all 0.2s ease',
+                  '&:hover': {
+                    background: `linear-gradient(135deg, #094765 0%, #0B8FA3 100%)`,
+                    boxShadow: '0 6px 20px rgba(12, 88, 125, 0.45)',
+                    transform: 'translateY(-1px)'
+                  },
+                  '&:disabled': {
+                    background: '#94A3B8',
+                    color: '#F1F5F9',
+                    opacity: 0.8
+                  },
+                }}
+              >
+                {loading ? 'Authenticating...' : 'Sign In'}
+              </Button>
             </Box>
+          </form>
 
-            {/* Form */}
-            <form onSubmit={onSubmit} noValidate>
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <TextField
-                  label="Username or Email"
-                  name="username"
-                  fullWidth
-                  value={form.username}
-                  onChange={handleChange}
-                  autoComplete="username"
-                  inputRef={usernameRef}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <Person sx={{ color: THEME.primary }} />
-                      </InputAdornment>
-                    ),
-                  }}
-                  sx={{
-                    '& .MuiOutlinedInput-root': {
-                      borderRadius: 3,
-                      backgroundColor: 'rgba(248, 250, 252, 0.8)',
-                      transition: 'all 0.2s ease',
-                      '& fieldset': { borderColor: 'rgba(226, 232, 240, 0.8)' },
-                      '&:hover fieldset': {
-                        borderColor: THEME.primaryLight,
-                      },
-                      '&.Mui-focused fieldset': {
-                        borderColor: THEME.primary,
-                        borderWidth: '2px'
-                      },
-                      '&.Mui-focused': {
-                        backgroundColor: '#fff',
-                        boxShadow: '0 4px 12px rgba(28, 105, 212, 0.08)'
-                      }
-                    },
-                    '& .MuiInputLabel-root': {
-                      color: THEME.textSecondary,
-                      fontWeight: 500
-                    }
-                  }}
-                />
-                <TextField
-                  label="Password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  fullWidth
-                  value={form.password}
-                  onChange={handleChange}
-                  autoComplete="current-password"
-                  inputRef={passwordRef}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <Lock sx={{ color: THEME.primary }} />
-                      </InputAdornment>
-                    ),
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <IconButton
-                          onClick={() => setShowPassword(!showPassword)}
-                          edge="end"
-                          aria-label={showPassword ? "Hide password" : "Show password"}
-                          tabIndex={-1}
-                          size="small"
-                        >
-                          {showPassword ? <VisibilityOff /> : <Visibility />}
-                        </IconButton>
-                      </InputAdornment>
-                    )
-                  }}
-                  sx={{
-                    '& .MuiOutlinedInput-root': {
-                      borderRadius: 3,
-                      backgroundColor: 'rgba(248, 250, 252, 0.8)',
-                      transition: 'all 0.2s ease',
-                      '& fieldset': { borderColor: 'rgba(226, 232, 240, 0.8)' },
-                      '&:hover fieldset': {
-                        borderColor: THEME.primaryLight,
-                      },
-                      '&.Mui-focused fieldset': {
-                        borderColor: THEME.primary,
-                        borderWidth: '2px'
-                      },
-                      '&.Mui-focused': {
-                        backgroundColor: '#fff',
-                        boxShadow: '0 4px 12px rgba(28, 105, 212, 0.08)'
-                      }
-                    },
-                    '& .MuiInputLabel-root': {
-                      color: THEME.textSecondary,
-                      fontWeight: 500
-                    }
-                  }}
-                />
-
-                <Button
-                  type="submit"
-                  fullWidth
-                  disabled={loading}
-                  sx={{
-                    mt: 1,
-                    py: 2,
-                    borderRadius: 3,
-                    fontWeight: 700,
-                    fontSize: '1.1rem',
-                    textTransform: 'none',
-                    background: `linear-gradient(45deg, ${THEME.primaryDark} 0%, ${THEME.primary} 100%)`,
-                    color: '#fff',
-                    boxShadow: '0 8px 20px rgba(28, 105, 212, 0.3)',
-                    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    '&::after': {
-                      content: '""',
-                      position: 'absolute',
-                      top: '-50%',
-                      left: '-50%',
-                      width: '200%',
-                      height: '200%',
-                      background: 'linear-gradient(rgba(255,255,255,0.2) 0%, transparent 100%)',
-                      opacity: 0,
-                      transition: 'opacity 0.3s'
-                    },
-                    '&:hover': {
-                      boxShadow: '0 12px 28px rgba(28, 105, 212, 0.45)',
-                      transform: 'translateY(-3px)',
-                      '&::after': { opacity: 1 }
-                    },
-                    '&:disabled': {
-                      background: THEME.textTertiary,
-                      opacity: 0.7
-                    },
-                  }}
-                >
-                  {loading ? 'Authenticating...' : 'Sign In'}
-                </Button>
-              </Box>
-            </form>
-          </CardContent>
+          {/* Clean Security Badge Footer */}
+          <Box sx={{ mt: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.75 }}>
+            <Lock sx={{ fontSize: 14, color: THEME.primaryDark }} />
+            <Typography
+              variant="caption"
+              sx={{
+                color: '#64748B',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                letterSpacing: '0.01em'
+              }}
+            >
+              Enterprise End-to-End Encrypted Session
+            </Typography>
+          </Box>
         </Card>
       </Fade>
 
-      {/* Snackbar for errors & success - FIXED */}
+      {/* Snackbar for errors & success */}
       <Snackbar
         open={snackbar.open}
         autoHideDuration={6000}
         onClose={handleCloseSnackbar}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         sx={{
-          // Ensure snackbar is on top of everything
           zIndex: 9999,
         }}
       >

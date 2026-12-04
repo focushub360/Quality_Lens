@@ -34,16 +34,34 @@ export function formatExecutiveSummary(rawSummary, resultData = {}) {
   const advisor = resultData.citnow_metadata?.advisor_name || '';
 
   // Determine if speech narrative is present
-  const rawSpeech = resultData.transcription?.text || '';
+  const rawSpeech = typeof resultData.transcription === 'string'
+    ? resultData.transcription
+    : (resultData.transcription?.text || resultData.audio_analysis?.transcription || '');
+
+  const HALLUCINATION_PHRASES = [
+    'ik weet niet of je het je hebt gezien',
+    'ik heb het hier',
+    'in de neusje',
+    '5e keer in de neusje',
+    '5e keer',
+    'ik weet niet',
+    'let me get out of here',
+    'it\'s not made because i hate it',
+    'thank you for watching',
+    'subtitles by'
+  ];
+
   const isSpeechGarbage = [
     'the', 'a', ',', '.', '...', 'no clear speech detected',
     'thank you', 'thank you.', 'thank you for watching', 'thank you for watching.',
     'subtitles by', 'bye bye', 'subscribe'
-  ].includes(rawSpeech.trim().toLowerCase());
+  ].includes(rawSpeech.trim().toLowerCase()) ||
+    HALLUCINATION_PHRASES.some(h => rawSpeech.trim().toLowerCase().includes(h));
 
   const isExplicitlyNoSpeech =
     resultData.transcription?.status === 'no_speech' ||
     resultData.summarization?.status === 'visual_fallback' ||
+    isSpeechGarbage ||
     (typeof rawSummary === 'string' && (
       rawSummary.includes('No technician voiceover') ||
       rawSummary.includes('silent visual walkaround') ||
@@ -89,7 +107,6 @@ export function formatExecutiveSummary(rawSummary, resultData = {}) {
 
   // 3. Acoustic Environment & Narration
   let acousticText = '';
-  const numAudio = Number(audioScore);
   if (hasSpokenNarration) {
     acousticText = `The service bay acoustic profile remains clean with minimal interference. Spoken technician commentary is articulate and clearly audible, providing the customer with an informative verbal walkthrough of the inspection findings.`;
   } else {
