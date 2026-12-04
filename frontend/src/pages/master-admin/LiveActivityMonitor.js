@@ -269,7 +269,10 @@ export default function LiveActivityMonitor() {
                 stage: v.stage?.includes('Paused') ? v.stage : 'Stage Paused: Analysis Paused by Admin'
               };
             }
-            const activeSlotLabel = runningVideos.length === 1 ? 'Worker #1 & #2 (Dual Parallel)' : (v.worker_slot || 'Worker #1');
+            const totalCap = liveRes?.data?.live_videos?.concurrency_limit || 2;
+            const activeSlotLabel = runningVideos.length === 1
+              ? (totalCap > 2 ? `${totalCap} Workers (Cluster Parallel)` : 'Worker #1 & #2 (Dual Parallel)')
+              : (v.worker_slot || 'Worker #1');
             return {
               ...v,
               worker_slot: activeSlotLabel
@@ -357,7 +360,7 @@ export default function LiveActivityMonitor() {
                 submitted_by: b.submitted_by_username || 'Admin',
                 stage: isPaused ? 'Stage Paused: Analysis Paused by Admin' : 'Stage 2: Whisper STT Speech Transcription',
                 progress_pct: b.total_urls > 0 ? Math.round(((b.processed_urls || 0) / b.total_urls) * 100) : 0,
-                worker_slot: isPaused ? 'Paused Slot' : (activeB.filter(x => x.status !== 'paused' && !pausedBatchIds.has(x.batch_id || x._id)).length === 1 ? 'Worker #1 & #2 (Dual Parallel)' : `Worker #${(idx % 2) + 1}`),
+                worker_slot: isPaused ? 'Paused Slot' : (activeB.filter(x => x.status !== 'paused' && !pausedBatchIds.has(x.batch_id || x._id)).length === 1 ? ((liveRes?.data?.live_videos?.concurrency_limit || 2) > 2 ? `${liveRes.data.live_videos.concurrency_limit} Workers (Cluster Parallel)` : 'Worker #1 & #2 (Dual Parallel)') : `Worker #${(idx % (liveRes?.data?.live_videos?.concurrency_limit || 2)) + 1}`),
                 status: isPaused ? 'paused' : b.status,
                 is_paused: isPaused,
                 processed_urls: b.processed_urls || 0,
@@ -1842,10 +1845,10 @@ Projected Finish Time: ~${finishEta.toLocaleTimeString([], { hour: '2-digit', mi
                 <CheckCircle sx={{ fontSize: 34 }} />
               </Box>
               <Typography variant="h6" sx={{ fontWeight: 800, color: THEME.textPrimary, mb: 0.5 }}>
-                0 Videos In Pipeline (All 2 Worker Slots Ready & On Standby)
+                0 Videos In Pipeline (All {liveData.live_videos?.concurrency_limit ?? 2} Worker Slots Ready & On Standby)
               </Typography>
               <Typography variant="body2" sx={{ color: THEME.textSecondary, maxWidth: 560, mx: 'auto', mb: 2.5 }}>
-                No active videos are currently being analyzed in the queue. The Whisper Base and OpenCV inspection engines are primed on AWS EC2, capable of sustained <strong>1.95 videos/minute (61.4s turnaround)</strong>.
+                No active videos are currently being analyzed in the queue. The Whisper Base and OpenCV inspection engines are primed across <strong>{liveData.live_videos?.worker_nodes_count ?? 1} node{(liveData.live_videos?.worker_nodes_count ?? 1) > 1 ? 's' : ''} ({liveData.live_videos?.concurrency_limit ?? 2} slots)</strong>, capable of sustained <strong>{(1.95 * ((liveData.live_videos?.concurrency_limit ?? 2) / 2)).toFixed(1)} videos/minute</strong>.
               </Typography>
               <Button
                 variant="contained"

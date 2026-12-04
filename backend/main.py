@@ -2301,11 +2301,7 @@ async def create_analysis_task(
         "task_id": task_id,
         "status": "pending",
         "citnow_url": citnow_url,
-        "transcription_language": (
-            results.get("transcription_language")
-            if results.get("transcription_language") and results.get("transcription_language") != "auto"
-            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
-        ),
+        "transcription_language": transcription_language,
         "target_language": target_language,
         "submitted_by_user_id": submitted_by_user_id,
         "dealer_id": dealer_id,
@@ -2850,11 +2846,7 @@ async def _process_single_batch_url_item(
             "input_source": url,
             "error_message": error_message,
             "processing_order": order,
-            "transcription_language": (
-            results.get("transcription_language")
-            if results.get("transcription_language") and results.get("transcription_language") != "auto"
-            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
-        ),
+            "transcription_language": transcription_language,
             "target_language_used": target_language,
             "target_language": target_language,
             "status": BatchStatus.FAILED,
@@ -2932,11 +2924,7 @@ async def _process_single_batch_url_item(
             "input_source": url,
             "error_message": error_message,
             "processing_order": order,
-            "transcription_language": (
-            results.get("transcription_language")
-            if results.get("transcription_language") and results.get("transcription_language") != "auto"
-            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
-        ),
+            "transcription_language": transcription_language,
             "target_language_used": target_language,
             "target_language": target_language,
             "status": BatchStatus.FAILED,
@@ -3923,11 +3911,7 @@ async def create_bulk_analysis(
             "processed_urls": 0,
             "failed_urls": 0,
             "urls": urls,
-            "transcription_language": (
-            results.get("transcription_language")
-            if results.get("transcription_language") and results.get("transcription_language") != "auto"
-            else (results.get("transcription", {}).get("language") if results.get("transcription", {}).get("language") != "auto" else transcription_language)
-        ),
+            "transcription_language": transcription_language,
             "target_language": target_language,
             "original_filename": file.filename,
             "created_at": dt.utcnow(),

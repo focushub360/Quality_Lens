@@ -536,7 +536,7 @@ export default function PerformanceDiagnostics() {
                 }
               }} />
               <Typography variant="caption" sx={{ fontWeight: 700, color: '#065F46', fontSize: '0.75rem' }}>
-                Engine Operational • 2 Workers Ready • Port 5000
+                Engine Operational • {metrics.cpu?.total || 2} vCPU Cores Active
               </Typography>
             </Box>
           </Box>
@@ -862,7 +862,7 @@ export default function PerformanceDiagnostics() {
             />
 
             <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: THEME.textSecondary }}>
-              <span>Load: 2 vCPU Cores Active</span>
+              <span>Load: {metrics.cpu?.total || 2} vCPU Cores Active</span>
               <span style={{ color: THEME.success, fontWeight: 700 }}>Optimal</span>
             </Box>
           </Card>
