@@ -348,43 +348,48 @@ export default function LiveActivityMonitor() {
           return (a.username || '').localeCompare(b.username || '');
         });
 
-        setLiveData(prev => ({
-          ...prev,
-          active_users: {
-            online_count: Math.max(1, onlineCount),
-            active_week_count: Math.max(14, weekCount),
-            total_registered: rawUsers.length || 322,
-            users: mappedUsers
-          },
-          live_videos: {
-            active_analyzing_count: activeB.length,
-            concurrency_limit: 2,
-            available_worker_slots: Math.max(0, 2 - activeB.length),
-            status: activeB.length > 0 ? 'ANALYZING' : 'IDLE / STANDBY',
-            in_flight_videos: activeB.map((b, idx) => {
-              const isPaused = b.status === 'paused' || pausedBatchIds.has(b.batch_id || b._id);
-              return {
-                id: b.batch_id || b._id,
-                video_url: b.current_url || `Batch Ingestion (${b.processed_urls || 0}/${b.total_urls || 0})`,
-                batch_id: b.batch_id || b._id,
-                filename: b.original_filename || b.filename || 'Bulk Video Upload',
-                dealer_name: b.dealer_name || b.dealer_id || 'Dealership',
-                submitted_by: b.submitted_by_username || 'Admin',
-                stage: isPaused ? 'Stage Paused: Analysis Paused by Admin' : 'Stage 2: Whisper STT Speech Transcription',
-                progress_pct: b.total_urls > 0 ? Math.round(((b.processed_urls || 0) / b.total_urls) * 100) : 0,
-                worker_slot: isPaused ? 'Paused Slot' : (activeB.filter(x => x.status !== 'paused' && !pausedBatchIds.has(x.batch_id || x._id)).length === 1 ? 'Worker #1 & #2 (Dual Parallel)' : `Worker #${(idx % 2) + 1}`),
-                status: isPaused ? 'paused' : b.status,
-                is_paused: isPaused,
-                processed_urls: b.processed_urls || 0,
-                total_urls: b.total_urls || 0,
-                started_at: b.created_at || new Date().toISOString()
-              };
-            })
-          },
-          recent_completed_videos: formattedRecent,
-          completed_batches: formattedCompletedBatches,
-          total_completed_videos_count: totalDbResults
-        }));
+        setLiveData(prev => {
+          const keepPrevCluster = (prev.live_videos?.concurrency_limit || 2) > 2;
+          return {
+            ...prev,
+            active_users: {
+              online_count: Math.max(1, onlineCount),
+              active_week_count: Math.max(14, weekCount),
+              total_registered: rawUsers.length || prev.active_users?.total_registered || 322,
+              users: mappedUsers.length > 0 ? mappedUsers : (prev.active_users?.users || [])
+            },
+            live_videos: keepPrevCluster ? prev.live_videos : {
+              active_analyzing_count: activeB.length,
+              concurrency_limit: 2,
+              available_worker_slots: Math.max(0, 2 - activeB.length),
+              status: activeB.length > 0 ? 'ANALYZING' : 'IDLE / STANDBY',
+              in_flight_videos: activeB.map((b, idx) => {
+                const isPaused = b.status === 'paused' || pausedBatchIds.has(b.batch_id || b._id);
+                const isQueued = b.status === 'queued';
+                return {
+                  id: b.batch_id || b._id,
+                  video_url: b.current_url || `Batch Ingestion (${b.processed_urls || 0}/${b.total_urls || 0})`,
+                  batch_id: b.batch_id || b._id,
+                  filename: b.original_filename || b.filename || 'Bulk Video Upload',
+                  dealer_name: b.dealer_name || b.dealer_id || 'Dealership',
+                  submitted_by: b.submitted_by_username || 'Admin',
+                  stage: isPaused ? 'Stage Paused: Analysis Paused by Admin' : (isQueued ? 'Queued: Waiting for Active Batch to Finish' : 'Stage 2: Whisper STT Speech Transcription'),
+                  progress_pct: b.total_urls > 0 ? Math.round(((b.processed_urls || 0) / b.total_urls) * 100) : 0,
+                  worker_slot: isPaused ? 'Paused Slot' : (isQueued ? 'Waiting in Queue' : (activeB.filter(x => x.status !== 'paused' && x.status !== 'queued' && !pausedBatchIds.has(x.batch_id || x._id)).length === 1 ? 'Worker #1 & #2 (Dual Parallel)' : `Worker #${(idx % 2) + 1}`)),
+                  status: isPaused ? 'paused' : b.status,
+                  is_paused: isPaused,
+                  is_queued: isQueued,
+                  processed_urls: b.processed_urls || 0,
+                  total_urls: b.total_urls || 0,
+                  started_at: b.created_at || new Date().toISOString()
+                };
+              })
+            },
+            recent_completed_videos: formattedRecent.length > 0 ? formattedRecent : (prev.recent_completed_videos || []),
+            completed_batches: formattedCompletedBatches.length > 0 ? formattedCompletedBatches : (prev.completed_batches || []),
+            total_completed_videos_count: totalDbResults
+          };
+        });
       }
       setLastRefreshed(new Date());
     } catch (err) {
