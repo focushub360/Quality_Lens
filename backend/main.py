@@ -4137,7 +4137,7 @@ async def list_all_batches(limit: int = 50, status_filter: Optional[str] = None,
     else:
         query["submitted_by_user_id"] = str(current_user.id)  # dealer_user / branch_admin see own
     
-    batches_cursor = batch_collection.find(query).sort("created_at", -1)
+    batches_cursor = batch_collection.find(query, {"urls": 0}).sort("created_at", -1)
     batches = await batches_cursor.to_list(min(limit, 500))
 
     # Pre-fetch all user profiles to map username, role, and dealership accurately
@@ -6273,7 +6273,10 @@ async def get_live_activity(current_user: UserInDB = Depends(get_current_super_a
 
         # 3. Get in-flight video analyses (Check batch jobs and direct tasks)
         live_in_flight_videos = []
-        active_batches_cursor = batch_collection.find({"status": {"$in": ["processing", "pending", "stopping", "in_progress", "queued", "running", "paused"]}})
+        active_batches_cursor = batch_collection.find(
+            {"status": {"$in": ["processing", "pending", "stopping", "in_progress", "queued", "running", "paused"]}},
+            {"urls": 0}
+        )
         active_batches = await active_batches_cursor.to_list(100)
         
         # Filter out 100% finished batches so they don't count towards active/running

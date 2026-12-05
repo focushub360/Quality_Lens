@@ -306,7 +306,7 @@ export default function LiveActivityMonitor() {
           total_completed_videos_count: d.total_completed_videos_count || totalDbResults
         });
       } else {
-        if (batchesRes.status !== 'fulfilled' && resultsRes.status !== 'fulfilled') {
+        if (batchesRes.status !== 'fulfilled') {
           return; // Keep last known good telemetry on transient network/API timeout
         }
         // Fallback using direct live endpoints
