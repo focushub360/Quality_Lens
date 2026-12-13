@@ -34,19 +34,24 @@ jobs:
         docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f backend/Dockerfile.aws backend
         docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
 
+    - name: Prepare temporary ECR login on the runner
+      run: |
+        set -eu
+        password="$(aws ecr get-login-password --region "$AWS_REGION")"
+        test -n "$password"
+        echo "::add-mask::$password"
+        echo "ECR_PASSWORD=$password" >> "$GITHUB_ENV"
+
     - name: Deploy to EC2 via SSH
       uses: appleboy/ssh-action@v1.0.3
       env:
-        AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-        AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
         ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         RELEASE_SHA: ${{ github.sha }}
       with:
         host: 15.207.206.152
         username: ${{ secrets.EC2_USER }}
         key: ${{ secrets.EC2_SSH_KEY }}
-        envs: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_DEFAULT_REGION,ECR_REGISTRY,RELEASE_SHA
+        envs: ECR_PASSWORD,ECR_REGISTRY,RELEASE_SHA
         command_timeout: 40m
         script: |
           set -eu
@@ -56,9 +61,12 @@ jobs:
           git merge --ff-only "$RELEASE_SHA"
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
 
-          aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          auth_dir="$(mktemp -d)"
+          trap 'rm -f "$auth_dir/config.json"; rmdir "$auth_dir"' EXIT
+          printf '%s\n' "$ECR_PASSWORD" | docker --config "$auth_dir" login --username AWS --password-stdin "$ECR_REGISTRY"
+          unset ECR_PASSWORD
           export BACKEND_IMAGE="$ECR_REGISTRY/citnow-backend:$RELEASE_SHA"
-          docker compose -f docker-compose.aws.yml pull backend
+          docker --config "$auth_dir" pull "$BACKEND_IMAGE"
           # The Caddy Dockerfile already installs dependencies and builds React.
           docker compose -f docker-compose.aws.yml build caddy
           docker compose -f docker-compose.aws.yml up -d --no-build
