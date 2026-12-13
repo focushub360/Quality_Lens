@@ -47,6 +47,7 @@ services:
     restart: always
 
   caddy:
+    image: ${CADDY_IMAGE:-cit_now-caddy:latest}
     build:
       context: .
       dockerfile: ./frontend/Dockerfile

@@ -34,6 +34,13 @@ jobs:
         docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f backend/Dockerfile.aws backend
         docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
 
+    - name: Build React and Caddy on the runner
+      env:
+        CADDY_IMAGE: ${{ steps.login-ecr.outputs.registry }}/citnow-backend:caddy-${{ github.sha }}
+      run: |
+        docker build -t "$CADDY_IMAGE" -f frontend/Dockerfile .
+        docker push "$CADDY_IMAGE"
+
     - name: Prepare temporary ECR login on the runner
       run: |
         set -eu
@@ -67,8 +74,8 @@ jobs:
           unset ECR_PASSWORD
           export BACKEND_IMAGE="$ECR_REGISTRY/citnow-backend:$RELEASE_SHA"
           docker --config "$auth_dir" pull "$BACKEND_IMAGE"
-          # The Caddy Dockerfile already installs dependencies and builds React.
-          docker compose -f docker-compose.aws.yml build caddy
+          export CADDY_IMAGE="$ECR_REGISTRY/citnow-backend:caddy-$RELEASE_SHA"
+          docker --config "$auth_dir" pull "$CADDY_IMAGE"
           docker compose -f docker-compose.aws.yml up -d --no-build
           test "$(docker inspect -f '{{.Image}}' citnow_backend)" = "$(docker image inspect -f '{{.Id}}' "$BACKEND_IMAGE")"
 
