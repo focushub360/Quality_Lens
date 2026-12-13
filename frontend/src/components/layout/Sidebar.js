@@ -1,3 +1,4 @@
+import { canUsePilot } from '../../utils/pilotAccess';
 // src/components/layout/Sidebar.js
 import React, { useContext, useState, useEffect } from 'react';
 // Trigger AWS Amplify build for newly connected quality_lens repository
@@ -47,7 +48,8 @@ import {
   Speed,
   Sensors,
   Delete as DeleteIcon,
-  Close
+  Close,
+  CameraAlt
 } from '@mui/icons-material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AuthContext } from '../../contexts/AuthContext';
@@ -76,6 +78,7 @@ const ROLE_ACCESS = {
     { text: 'Live Activity', path: '/master-admin/live', icon: Sensors },
     { text: 'Performance', path: '/master-admin/performance', icon: Speed },
     { text: 'Uploads', path: '/super-admin/uploads', icon: AddToQueue },
+    { text: 'Pilot Inspection', path: '/pilot-inspection', icon: CameraAlt },
     { text: 'Analysis Results', path: '/dealer/results', icon: Assessment },
     { text: 'User Management', path: '/super-admin/users', icon: Group },
     { text: 'Dealer Network', path: '/super-admin/dealers', icon: Business },
@@ -86,6 +89,7 @@ const ROLE_ACCESS = {
   super_admin: [
     { text: 'Dashboard', path: '/super-admin/dashboard', icon: SpaceDashboard },
     { text: 'Uploads', path: '/super-admin/uploads', icon: AddToQueue },
+    { text: 'Pilot Inspection', path: '/pilot-inspection', icon: CameraAlt },
     { text: 'Analysis Results', path: '/dealer/results', icon: Assessment },
     { text: 'User Management', path: '/super-admin/users', icon: Group },
     { text: 'Dealer Network', path: '/super-admin/dealers', icon: Business },
@@ -97,6 +101,7 @@ const ROLE_ACCESS = {
     { text: 'Top Dashboard', path: '/dealer/dashboard', icon: SpaceDashboard },
     { text: 'New Analysis', path: '/dealer/new', icon: AddToQueue },
     { text: 'Bulk Upload', path: '/dealer/bulk', icon: UploadFile },
+    { text: 'Pilot Inspection', path: '/pilot-inspection', icon: CameraAlt },
     { text: 'Result', path: '/dealer/results', icon: Assessment },
     { text: 'Team Mgmt', path: '/dealer/users', icon: ManageAccounts },
     { text: 'CitNow Upgrades', path: '/citnow-upgrades', icon: Timeline },
@@ -123,6 +128,7 @@ const ROLE_ACCESS = {
     { text: 'Top Dashboard', path: '/dealer/dashboard', icon: SpaceDashboard },
     { text: 'New Analysis', path: '/dealer/new', icon: AddToQueue },
     { text: 'Bulk Upload', path: '/dealer/bulk', icon: UploadFile },
+    { text: 'Pilot Inspection', path: '/pilot-inspection', icon: CameraAlt },
     { text: 'Result', path: '/dealer/results', icon: Assessment },
     { text: 'Team Mgmt', path: '/dealer/users', icon: ManageAccounts },
     { text: 'CitNow Upgrades', path: '/citnow-upgrades', icon: Timeline },
@@ -149,6 +155,7 @@ const ROLE_ACCESS = {
     { text: 'Top Dashboard', path: '/dealer/dashboard', icon: SpaceDashboard },
     { text: 'New Analysis', path: '/dealer/new', icon: AddToQueue },
     { text: 'Bulk Upload', path: '/dealer/bulk', icon: UploadFile },
+    { text: 'Pilot Inspection', path: '/pilot-inspection', icon: CameraAlt },
     { text: 'Result', path: '/dealer/results', icon: Assessment },
     { text: 'CitNow Upgrades', path: '/citnow-upgrades', icon: Timeline },
     { 
@@ -335,7 +342,8 @@ export default function Sidebar() {
 
   const isActive = (path) => location.pathname === path || location.pathname.startsWith(path);
   const isMaster = role === 'master_admin' || user?.is_master_admin || user?.username === 'tech@focus';
-  const menuItems = isMaster ? ROLE_ACCESS.master_admin : (ROLE_ACCESS[role] || []);
+  const menuItems = (isMaster ? ROLE_ACCESS.master_admin : (ROLE_ACCESS[role] || []))
+    .filter((item) => item.path !== '/pilot-inspection' || canUsePilot(user));
 
   const drawerContent = (
     <Box sx={{ 

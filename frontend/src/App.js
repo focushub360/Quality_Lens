@@ -22,6 +22,7 @@ import PerformanceDiagnostics from './pages/master-admin/PerformanceDiagnostics'
 import LiveActivityMonitor from './pages/master-admin/LiveActivityMonitor';
 
 import BulkUpload from './pages/dealer-admin/BulkUpload';
+import PilotInspection from './pages/dealer-admin/PilotInspection';
 import Results from './pages/dealer-admin/Results';
 import DealerUsers from './pages/dealer-admin/Users';
 import AccountProfile from './pages/dealer-admin/AccountProfile';
@@ -33,6 +34,16 @@ import GlobalTaskNotification from './components/common/GlobalTaskNotification';
 import TechLuxuryDashboard from './pages/master-admin/TechLuxuryDashboard';
 import Presentation from './pages/Presentation';
 import { useAuth } from './contexts/AuthContext';
+
+import { canUsePilot } from './utils/pilotAccess';
+
+function PilotRoute() {
+  const { user } = useAuth();
+  if (!canUsePilot(user)) {
+    return <Navigate to={user?.role === 'super_admin' ? '/super-admin/dashboard' : '/dealer/dashboard'} replace />;
+  }
+  return <Layout><PilotInspection /></Layout>;
+}
 
 export default function App() {
   return (
@@ -78,6 +89,7 @@ export default function App() {
             <Route element={<ProtectedRoute roles={["super_admin", "dealer_admin", "dealer_user", "branch_admin"]} />}>
               <Route path="/dealer/new" element={<Layout><NewAnalysis /></Layout>} />
               <Route path="/dealer/bulk" element={<Layout><BulkUpload /></Layout>} />
+              <Route path="/pilot-inspection" element={<PilotRoute />} />
               <Route path="/dealer/results" element={<Layout><Results /></Layout>} />
             </Route>
 

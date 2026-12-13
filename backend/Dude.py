@@ -422,7 +422,7 @@ class UnifiedMediaAnalyzer:
             else:
                 raise
 
-    def download_citnow_video(self, url):
+    def download_citnow_video(self, url, destination=None):
         print("📥 DOWNLOADING: Enhanced download with correct video UUID...")
 
         # First extract metadata to get the actual video UUID
@@ -454,14 +454,16 @@ class UnifiedMediaAnalyzer:
             response.raise_for_status()
             
             # Create temp file
-            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.mp4')
+            if destination is None:
+                with tempfile.NamedTemporaryFile(delete=False, suffix='.mp4') as temp_file:
+                    destination = temp_file.name
             
             total_size = int(response.headers.get('content-length', 0))
             downloaded_size = 0
             
             print(f"💾 Downloading {total_size} bytes..." if total_size > 0 else "💾 Downloading...")
             
-            with open(temp_file.name, 'wb') as f:
+            with open(destination, 'wb') as f:
                 for chunk in response.iter_content(chunk_size=8192):
                     if chunk:
                         f.write(chunk)
@@ -470,15 +472,15 @@ class UnifiedMediaAnalyzer:
                             percent = (downloaded_size / total_size) * 100
                             print(f"📊 Progress: {percent:.1f}%", end='\r')
             
-            file_size = os.path.getsize(temp_file.name)
+            file_size = os.path.getsize(destination)
             print(f"✅ DOWNLOAD SUCCESS: {file_size} bytes")
             
             # Verify it's a reasonable video file size
             if file_size < 100000:  # Less than 100KB
-                os.remove(temp_file.name)
+                os.remove(destination)
                 raise Exception(f"Downloaded file too small: {file_size} bytes")
                 
-            return temp_file.name
+            return destination
     
         except Exception as e:
             print(f"❌ Download failed: {e}")

@@ -1,3 +1,4 @@
+import { canUsePilot } from '../../utils/pilotAccess';
 // src/components/layout/TechLuxuryLayout.js
 import React, { useState } from 'react';
 import { Box, Typography, Avatar, Menu, MenuItem, ListItemIcon, Divider } from '@mui/material';
@@ -19,7 +20,8 @@ import {
   DesktopWindows,
   AddToQueue,
   Business,
-  Terminal
+  Terminal,
+  CameraAltOutlined
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -67,6 +69,13 @@ const PAGE_META = {
     subtitle: 'Batch process multi-vehicle video inventories with parallel queueing',
     sloganTop: 'HIGH THROUGHPUT.',
     sloganBottom: 'ENTERPRISE SCALE.',
+  },
+  '/pilot-inspection': {
+    eyebrow: 'LIVE INSPECTION',
+    title: 'Pilot Inspection',
+    subtitle: 'Open device camera preview and capture live inspection snapshots',
+    sloganTop: 'LIVE VISION.',
+    sloganBottom: 'PILOT READY.',
   },
   '/master-admin/console': {
     eyebrow: 'CORE INFRASTRUCTURE',
@@ -237,6 +246,9 @@ export default function TechLuxuryLayout({ children }) {
         { label: 'Analysis Results', path: '/dealer/results', icon: <AssessmentOutlined sx={{ fontSize: 18 }} /> },
         { label: 'New Analysis', path: '/dealer/new', icon: <AddCircleOutline sx={{ fontSize: 18 }} /> },
         { label: 'Bulk Upload', path: '/dealer/bulk', icon: <CloudUploadOutlined sx={{ fontSize: 18 }} /> },
+        ...(canUsePilot(user) ? [
+          { label: 'Pilot Inspection', path: '/pilot-inspection', icon: <CameraAltOutlined sx={{ fontSize: 18 }} /> }
+        ] : []),
       ]
     },
     ...(isMasterAdmin ? [

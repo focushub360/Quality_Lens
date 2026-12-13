@@ -41,6 +41,32 @@ export default function AuthProvider({ children }) {
     initAuth();
   }, []);
 
+  // Refresh the grant when an existing session returns to the foreground.
+  useEffect(() => {
+    if (!token) return undefined;
+    const controller = new AbortController();
+    const refreshAccess = async () => {
+      try {
+        const { data } = await axios.get(`${API_BASE}/users/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal
+        });
+        if (controller.signal.aborted) return;
+        setUser((prev) => {
+          if (!prev || prev._id !== data._id || prev.pilot_inspection_enabled === data.pilot_inspection_enabled) return prev;
+          return { ...prev, pilot_inspection_enabled: data.pilot_inspection_enabled };
+        });
+      } catch {
+        // Keep the current menu during connectivity loss. The API checks every request.
+      }
+    };
+    window.addEventListener('focus', refreshAccess);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refreshAccess);
+    };
+  }, [token]);
+
   const login = useCallback(async (username, password) => {
     setLoading(true);
     try {

@@ -10,6 +10,11 @@ export async function createUser(payload) {
   return res.data;
 }
 
+export async function assignPilotAccess(userIds, enabled) {
+  const res = await api.post('/users/pilot-inspection/bulk', { user_ids: userIds, enabled });
+  return res.data;
+}
+
 export async function updateUser(userId, payload) {
   const res = await api.put(`/users/${userId}`, payload);
   return res.data;

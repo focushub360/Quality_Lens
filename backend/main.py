@@ -249,6 +249,7 @@ class TokenData(BaseModel):
 
 # --- User Models - SIMPLIFIED ---
 class UserBase(BaseModel):
+    pilot_inspection_enabled: bool = False
     username: str
     email: Optional[str] = None
     showroom_name: Optional[str] = None
@@ -266,6 +267,7 @@ class UserCreate(UserBase):
     dealer_id: Optional[str] = None # Simple string field for dealer identification
 
 class UserUpdate(BaseModel):
+    pilot_inspection_enabled: Optional[bool] = None
     # every field optional – update only what is provided
     username: Optional[str] = None
     email:  Optional[str] = None
@@ -1399,7 +1401,7 @@ async def read_users(
     Dealer User → forbidden
     """
     try:
-        if current_user.role == "super_admin":
+        if current_user.role in ("super_admin", "master_admin"):
             if dealer_id:
                 users_cursor = users_collection.find({"dealer_id": dealer_id})
             else:
@@ -1444,6 +1446,7 @@ async def read_users(
                     phone_number=user_doc.get("phone_number"),
                     branch_id=user_doc.get("branch_id"),
                     branch_name=user_doc.get("branch_name"),
+                    pilot_inspection_enabled=user_doc.get("pilot_inspection_enabled") is True,
                     is_active=user_doc.get("is_active", True),
                     status=user_doc.get("status", "active"),
                     hashed_password=user_doc.get("hashed_password", "")
@@ -1454,6 +1457,25 @@ async def read_users(
     except Exception as e:
         logger.error(f"Error fetching users: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Failed to fetch users: {str(e)}")
+
+
+class PilotAccessBatch(BaseModel):
+    user_ids: List[str]
+    enabled: bool
+
+
+@app.post("/users/pilot-inspection/bulk")
+async def assign_pilot_access(payload: PilotAccessBatch, current_user: UserInDB = Depends(get_current_user)):
+    if current_user.role not in ("super_admin", "master_admin") or not current_user.is_active or current_user.status == "inactive":
+        raise HTTPException(403, detail="Only active global administrators can assign Pilot Inspection.")
+    if not payload.user_ids or not all(ObjectId.is_valid(uid) for uid in payload.user_ids):
+        raise HTTPException(400, detail="Select valid logins.")
+    ids = list({ObjectId(uid) for uid in payload.user_ids})
+    result = await users_collection.update_many(
+        {"_id": {"$in": ids}, "role": {"$ne": "master_admin"}, "is_master_admin": {"$ne": True}},
+        {"$set": {"pilot_inspection_enabled": payload.enabled, "updated_at": dt.utcnow()}},
+    )
+    return {"matched": result.matched_count, "enabled": payload.enabled}
 
 
 @app.post("/users/", response_model=UserInDB, status_code=status.HTTP_201_CREATED)
@@ -1467,7 +1489,7 @@ async def create_user(user: UserCreate, current_user: UserInDB = Depends(get_cur
         raise HTTPException(status_code=400, detail="Username already registered.")
 
     # Determine allowed creation scope
-    if current_user.role == "super_admin":
+    if current_user.role in ("super_admin", "master_admin"):
         allowed_role = user.role  # super_admin can create any role
         allowed_dealer = user.dealer_id
         allowed_showroom = user.showroom_name or ("CitNow Headquarters" if user.role == "super_admin" else "")
@@ -1516,6 +1538,8 @@ async def create_user(user: UserCreate, current_user: UserInDB = Depends(get_cur
     else:
         raise HTTPException(403, detail="Not authorized to create user.")
 
+    if user.pilot_inspection_enabled and current_user.role not in ("super_admin", "master_admin"):
+        raise HTTPException(403, detail="Only global administrators can assign Pilot Inspection.")
     hashed_password = get_password_hash(user.password)
     user_doc = {
         "username": user.username,
@@ -1524,6 +1548,7 @@ async def create_user(user: UserCreate, current_user: UserInDB = Depends(get_cur
         "plain_password": user.password,
         "password_updated_at": dt.utcnow(),
         "role": allowed_role,
+        "pilot_inspection_enabled": user.pilot_inspection_enabled,
         "dealer_id": allowed_dealer,
         "showroom_name": allowed_showroom,
         "branch_id": allowed_branch_id,
@@ -1562,10 +1587,14 @@ async def update_user(user_id: str, payload: UserUpdate, current_user: UserInDB 
         if (user_doc.get("dealer_id") != current_user.dealer_id or 
             user_doc.get("branch_id") != current_user.branch_id):
             raise HTTPException(403, detail="Not authorized to modify users outside your branch.")
-    elif current_user.role != "super_admin":
+    elif current_user.role not in ("super_admin", "master_admin"):
         raise HTTPException(403, detail="Not authorized to modify users.")
 
     updates = {}
+    if payload.pilot_inspection_enabled is not None:
+        if current_user.role not in ("super_admin", "master_admin"):
+            raise HTTPException(403, detail="Only global administrators can assign Pilot Inspection.")
+        updates["pilot_inspection_enabled"] = payload.pilot_inspection_enabled
     
     # Check each field and add to updates if provided
     if payload.username is not None:
@@ -1586,11 +1615,11 @@ async def update_user(user_id: str, payload: UserUpdate, current_user: UserInDB 
         updates["plain_password"] = payload.password
         updates["password_updated_at"] = dt.utcnow()
         
-    if payload.role is not None and current_user.role == "super_admin":
+    if payload.role is not None and current_user.role in ("super_admin", "master_admin"):
         # Only super admin may change roles
         updates["role"] = payload.role
         
-    if payload.dealer_id is not None and current_user.role == "super_admin":
+    if payload.dealer_id is not None and current_user.role in ("super_admin", "master_admin"):
         # Only super admin may change dealer_id
         updates["dealer_id"] = payload.dealer_id
         
@@ -1627,7 +1656,7 @@ async def update_user(user_id: str, payload: UserUpdate, current_user: UserInDB 
 
     # TRANSFER ANALYSIS RESULTS if dealer_id changed (only for super_admin)
     if (payload.dealer_id is not None and 
-        current_user.role == "super_admin" and
+        current_user.role in ("super_admin", "master_admin") and
         user_doc.get("dealer_id") != payload.dealer_id and 
         user_doc.get("dealer_id") is not None):
         
@@ -6454,6 +6483,85 @@ async def get_live_activity(current_user: UserInDB = Depends(get_current_super_a
     except Exception as e:
         logger.error(f"Error fetching live activity: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/pilot-inspection/analyze")
+async def analyze_pilot_inspection_video(
+    file: Optional[UploadFile] = File(None),
+    citnow_url: Optional[str] = Form(None),
+    video_type: str = Form("auto"),
+    is_bev: bool = Form(False),
+    client_software: str = Form("QualityLens Web Studio"),
+    recorded_duration_sec: Optional[float] = Form(None),
+    speech_language: str = Form("auto"),
+    current_user: UserInDB = Depends(get_current_user),
+):
+    """Analyze a recorded Pilot Inspection video against all 22 weighted criteria."""
+    if (not current_user.is_active or current_user.status == "inactive" or
+            not (current_user.role == "master_admin" or current_user.is_master_admin or
+                 current_user.pilot_inspection_enabled)):
+        raise HTTPException(403, detail="Pilot Inspection access is disabled for this login.")
+    import tempfile
+    import subprocess
+    from pilot_criteria import evaluate_pilot_video
+
+    link = (citnow_url or "").strip()
+    if bool(file) == bool(link):
+        raise HTTPException(400, detail="Provide one video file or one SouthAsia CitNow link.")
+    if link and not re.fullmatch(
+        r"https://southasia\.citnow\.com/(?:(?:vpl|vid|v|content)/)?[a-zA-Z0-9_-]{5,}/?(?:[?#][^\s]*)?", link
+    ):
+        raise HTTPException(400, detail="Paste a valid https://southasia.citnow.com/ video link.")
+    suffix = (os.path.splitext(file.filename or "pilot.webm")[1] or ".webm") if file else ".mp4"
+    tmp_dir = tempfile.mkdtemp(prefix="pilot_insp_")
+    video_path = os.path.join(tmp_dir, f"recording{suffix}")
+    audio_path = os.path.join(tmp_dir, "audio.wav")
+
+    try:
+        if link:
+            try:
+                video_path = await asyncio.to_thread(analyzer.download_citnow_video, link, destination=video_path)
+            except Exception:
+                raise HTTPException(422, detail="Could not retrieve the CitNow video. Check that the link is active and accessible.")
+        else:
+            with open(video_path, "wb") as f:
+                while chunk := await file.read(1024 * 1024):
+                    f.write(chunk)
+
+        # Extract 16kHz mono WAV for Whisper & audio quality analysis
+        extracted_audio = None
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", video_path, "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", audio_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=60,
+                check=True,
+            )
+            if os.path.exists(audio_path) and os.path.getsize(audio_path) > 100:
+                extracted_audio = audio_path
+        except Exception as audio_ex:
+            logger.warning(f"Pilot audio extraction failed (continuing video-only): {audio_ex}")
+
+        report = await asyncio.to_thread(
+            evaluate_pilot_video,
+            video_path,
+            extracted_audio,
+            analyzer,
+            video_type,
+            is_bev,
+            client_software,
+            recorded_duration_sec,
+            speech_language,
+        )
+        return {"success": True, **report}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error analyzing pilot inspection video: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Pilot inspection analysis failed: {str(e)}")
+    finally:
+        import shutil
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 # --- Serve React Frontend ---
 

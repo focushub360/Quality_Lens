@@ -1,3 +1,4 @@
+import { isPilotMaster } from '../../utils/pilotAccess';
 import React, { useEffect, useState, useContext } from 'react';
 import {
   Box,
@@ -27,6 +28,7 @@ import {
   Tooltip,
   Stack,
   Autocomplete,
+  Checkbox,
   Switch,
   FormControlLabel
 } from '@mui/material';
@@ -45,7 +47,7 @@ import {
   VisibilityOff,
   UploadFile
 } from '@mui/icons-material';
-import { listUsers, createUser, updateUser, deleteUser } from '../../services/users';
+import { assignPilotAccess, listUsers, createUser, updateUser, deleteUser } from '../../services/users';
 import { AuthContext } from '../../contexts/AuthContext';
 import ImportUsersModal from '../../components/super-admin/ImportUsersModal';
 
@@ -142,6 +144,35 @@ export default function UserManagement() {
     }
   };
 
+  const [savingPilot, setSavingPilot] = useState(null);
+  const [batchNotice, setBatchNotice] = useState(null);
+  const supportsPilot = users.length > 0 &&
+    users.every((account) => typeof account.pilot_inspection_enabled === 'boolean');
+  const showPilotError = (error) => {
+    const status = error?.response?.status;
+    const message = status === 403 ? 'Your login does not have permission to assign Pilot Inspection.'
+      : status === 401 ? 'Sign in again to update Pilot Inspection access.'
+      : 'The server did not confirm the Pilot Inspection change. Refresh the list before retrying.';
+    setBatchNotice({ severity: 'error', message });
+  };
+
+  const togglePilot = async (account, enabled) => {
+    const id = account._id || account.id;
+    if (!supportsPilot) return;
+    setBatchNotice(null);
+    setSavingPilot(id);
+    try {
+      const saved = await updateUser(id, { pilot_inspection_enabled: enabled });
+      if (saved.pilot_inspection_enabled !== enabled) throw new Error();
+      setUsers((previous) => previous.map((item) => (item._id || item.id) === id
+        ? { ...item, pilot_inspection_enabled: enabled } : item));
+    } catch (error) {
+      showPilotError(error);
+    } finally {
+      setSavingPilot(null);
+    }
+  };
+
   const load = async () => {
     setLoading(true);
     try {
@@ -208,7 +239,13 @@ export default function UserManagement() {
         dealer_id: form.role === 'super_admin' ? (form.dealer_id || null) : form.dealer_id,
         showroom_name: form.role === 'super_admin' ? (form.showroom_name || 'CitNow Headquarters') : form.showroom_name
       };
-      await createUser(payload);
+      const created = await createUser(payload);
+      if (payload.pilot_inspection_enabled && created.pilot_inspection_enabled !== true) {
+        setOpen(false);
+        load();
+        window.alert('Account created, but the server did not confirm Pilot Inspection access. Update the API before assigning access.');
+        return;
+      }
       setOpen(false);
       load();
     } catch (error) {
@@ -242,7 +279,16 @@ export default function UserManagement() {
         updateData.showroom_name = 'CitNow Headquarters';
       }
 
-      await updateUser(editingUser._id || editingUser.id, updateData);
+      if (editingUser.pilot_inspection_enabled === updateData.pilot_inspection_enabled ||
+          (!editingUser.pilot_inspection_enabled && !updateData.pilot_inspection_enabled)) {
+        delete updateData.pilot_inspection_enabled;
+      }
+      const saved = await updateUser(editingUser._id || editingUser.id, updateData);
+      if (saved.pilot_inspection_enabled !== updateData.pilot_inspection_enabled &&
+          updateData.pilot_inspection_enabled !== undefined) {
+        setError('The server did not confirm Pilot Inspection access. Update the API before assigning access.');
+        return;
+      }
       setOpen(false);
       load();
     } catch (error) {
@@ -278,6 +324,7 @@ export default function UserManagement() {
       password: '',
       dealer_id: user.dealer_id || '',
       showroom_name: user.showroom_name || '',
+      pilot_inspection_enabled: user.pilot_inspection_enabled === true,
       is_active: user.is_active !== false && user.status !== 'inactive'
     });
     setOpen(true);
@@ -297,6 +344,39 @@ export default function UserManagement() {
     setOrderBy(property);
   };
 
+  const [columns, setColumns] = useState({});
+  const pilotEnabled = (user) => isPilotMaster(user) || user.pilot_inspection_enabled === true;
+  const active = (user) => user.is_active !== false && user.status !== 'inactive';
+  const resetFilters = () => {
+    setColumns({});
+    setSearchQuery('');
+    setRoleFilter('all');
+    setPage(0);
+  };
+  const distinct = (key) => [...new Set(users.map((user) => user[key]).filter(Boolean))].sort();
+  const headerFilter = (key, label, options) => (
+    <TableCell sx={{ minWidth: 108 }}>
+      <TextField
+        fullWidth size="small" select={Boolean(options)} disabled={key === 'pilot' && !supportsPilot}
+        value={key === 'role' ? roleFilter : columns[key] || ''}
+        placeholder={label}
+        inputProps={{ 'aria-label': `Filter by ${label}` }}
+        SelectProps={options ? { displayEmpty: true } : undefined}
+        onChange={(event) => {
+          if (key === 'role') setRoleFilter(event.target.value);
+          else setColumns({ ...columns, [key]: event.target.value });
+          setPage(0);
+        }}
+        sx={{ '& .MuiInputBase-root': { fontSize: 12 } }}
+      >
+        {options && <MenuItem value={key === 'role' ? 'all' : ''}>All</MenuItem>}
+        {options?.map((option) => (
+          <MenuItem key={option.value ?? option} value={option.value ?? option}>{option.label ?? option}</MenuItem>
+        ))}
+      </TextField>
+    </TableCell>
+  );
+
   const filteredUsers = users.filter(user => {
     const searchLower = searchQuery.toLowerCase();
     const matchesSearch =
@@ -305,10 +385,40 @@ export default function UserManagement() {
       (user.dealer_id || '').toLowerCase().includes(searchLower) ||
       (user.showroom_name || '').toLowerCase().includes(searchLower);
 
-    const matchesRole = roleFilter === 'all' || user.role === roleFilter;
+    const matchesRole = roleFilter === 'all' || (isPilotMaster(user) ? 'master_admin' : user.role) === roleFilter;
 
-    return matchesSearch && matchesRole;
+    return matchesSearch && matchesRole &&
+      (!columns.username || user.username?.toLowerCase().includes(columns.username.toLowerCase())) &&
+      (!columns.email || user.email?.toLowerCase().includes(columns.email.toLowerCase())) &&
+      (!columns.showroom_name || user.showroom_name === columns.showroom_name) &&
+      (!columns.dealer_id || user.dealer_id === columns.dealer_id) &&
+      (!columns.status || active(user) === (columns.status === 'Active')) &&
+      (!columns.pilot || pilotEnabled(user) === (columns.pilot === 'Enabled'));
   });
+
+  const eligible = filteredUsers.filter((user) => !isPilotMaster(user));
+  const enabledCount = eligible.filter(pilotEnabled).length;
+  const allEnabled = eligible.length > 0 && enabledCount === eligible.length;
+  const toggleFiltered = async (enabled) => {
+    const ids = eligible.filter((user) => pilotEnabled(user) !== enabled).map((user) => user._id || user.id);
+    const verb = enabled ? 'Enable' : 'Disable';
+    if (!supportsPilot || !ids.length || !window.confirm(`${verb} Pilot Inspection for ${ids.length} matching logins across all pages? Login status will stay unchanged.`)) return;
+    setSavingPilot('batch');
+    setBatchNotice(null);
+    try {
+      const result = await assignPilotAccess(ids, enabled);
+      if (result.enabled !== enabled || !Number.isInteger(result.matched)) throw new Error();
+      setBatchNotice({
+        severity: result.matched === ids.length ? 'success' : 'warning',
+        message: `Pilot Inspection ${enabled ? 'enabled' : 'disabled'} for ${result.matched} of ${ids.length} selected logins.`
+      });
+      await load();
+    } catch (error) {
+      showPilotError(error);
+    } finally {
+      setSavingPilot(null);
+    }
+  };
 
   const sortedUsers = [...filteredUsers].sort((a, b) => {
     const aValue = a[orderBy] || '';
@@ -321,9 +431,10 @@ export default function UserManagement() {
     }
   });
 
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(filteredUsers.length / rowsPerPage) - 1));
   const paginatedUsers = sortedUsers.slice(
-    page * rowsPerPage,
-    page * rowsPerPage + rowsPerPage
+    currentPage * rowsPerPage,
+    currentPage * rowsPerPage + rowsPerPage
   );
 
   const getRoleBadge = (role, userObj = null) => {
@@ -562,6 +673,7 @@ export default function UserManagement() {
                 }}
               >
                 <MenuItem value="all">All Roles</MenuItem>
+                <MenuItem value="master_admin">Master Admin</MenuItem>
                 <MenuItem value="super_admin">Super Admin</MenuItem>
                 <MenuItem value="dealer_admin">Service Manager</MenuItem>
                 <MenuItem value="branch_admin">Branch Admin</MenuItem>
@@ -571,11 +683,17 @@ export default function UserManagement() {
           </Box>
         </Paper>
 
+        {!loading && users.length > 0 && !supportsPilot && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            Pilot Inspection assignments are unavailable on the connected API. The checkboxes are disabled until the backend is updated. Refresh this page after deployment.
+          </Alert>
+        )}
+        {batchNotice && <Alert severity={batchNotice.severity} onClose={() => setBatchNotice(null)} sx={{ mb: 2 }}>{batchNotice.message}</Alert>}
         {loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 400 }}>
             <CircularProgress sx={{ color: THEME.primary }} />
           </Box>
-        ) : filteredUsers.length === 0 ? (
+        ) : users.length === 0 ? (
           <Paper elevation={0} sx={{ p: 8, textAlign: 'center', border: `1px solid ${THEME.border}` }}>
             <Person sx={{ fontSize: 64, color: THEME.border, mb: 2 }} />
             <Typography variant="h6" sx={{ color: THEME.textSecondary, mb: 1 }}>
@@ -680,14 +798,38 @@ export default function UserManagement() {
                         Status (Login)
                       </Typography>
                     </TableCell>
+                    <TableCell align="center" sx={{ minWidth: 130 }}>
+                      Pilot Inspection
+                      <Tooltip title={`Apply to all ${eligible.length} matching logins across all pages. Master admins are excluded.`}>
+                        <Stack direction="row" alignItems="center" justifyContent="center">
+                          <Checkbox size="small" checked={allEnabled}
+                            indeterminate={enabledCount > 0 && !allEnabled}
+                            disabled={!supportsPilot || !eligible.length || savingPilot !== null}
+                            inputProps={{ 'aria-label': 'Toggle Pilot Inspection for all filtered logins' }}
+                            onChange={(event) => toggleFiltered(event.target.checked)} />
+                          <Typography variant="caption">{supportsPilot ? `${allEnabled ? 'Disable all' : 'Enable all'} (${eligible.length})` : 'Unavailable'}</Typography>
+                        </Stack>
+                      </Tooltip>
+                    </TableCell>
                     <TableCell align="right" sx={{ width: '5%', pr: 2 }}>
                       <Typography variant="subtitle2" sx={{ fontWeight: 600, fontSize: '0.85rem' }}>
                         Actions
                       </Typography>
                     </TableCell>
                   </TableRow>
+                  <TableRow sx={{ '& th': { p: 0.75 } }}>
+                    {headerFilter('username', 'Username')}
+                    {headerFilter('email', 'Email')}
+                    {headerFilter('role', 'Role', [{ value: 'master_admin', label: 'Master Admin' }, ...ROLE_OPTS])}
+                    {headerFilter('showroom_name', 'Showroom', distinct('showroom_name'))}
+                    {headerFilter('dealer_id', 'Dealer ID', distinct('dealer_id'))}
+                    {headerFilter('status', 'Login status', ['Active', 'Inactive'])}
+                    {headerFilter('pilot', 'Pilot Inspection', ['Enabled', 'Disabled'])}
+                    <TableCell align="center"><Button size="small" onClick={resetFilters}>Clear filters</Button></TableCell>
+                  </TableRow>
                 </TableHead>
                 <TableBody>
+                  {!filteredUsers.length && <TableRow><TableCell colSpan={8} align="center">No matching logins. Adjust or clear the filters.</TableCell></TableRow>}
                   {paginatedUsers.map((user) => {
                     const isActiveUser = user.is_active !== false && user.status !== 'inactive';
                     const isSelf = isCurrentLoggedInUser(user);
@@ -805,6 +947,15 @@ export default function UserManagement() {
                             </Box>
                           </Tooltip>
                         </TableCell>
+                        <TableCell align="center">
+                          <Checkbox
+                            size="small"
+                            checked={isPilotMaster(user) || user.pilot_inspection_enabled === true}
+                            disabled={!supportsPilot || isPilotMaster(user) || savingPilot !== null}
+                            inputProps={{ 'aria-label': `Pilot Inspection for ${user.username}` }}
+                            onChange={(event) => togglePilot(user, event.target.checked)}
+                          />
+                        </TableCell>
                         <TableCell align="right" sx={{ pr: 2, whiteSpace: 'nowrap' }}>
                           <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                             <Tooltip title="Edit user profile">
@@ -845,7 +996,7 @@ export default function UserManagement() {
             <TablePagination
               component="div"
               count={filteredUsers.length}
-              page={page}
+              page={currentPage}
               onPageChange={(e, newPage) => setPage(newPage)}
               rowsPerPage={rowsPerPage}
               onRowsPerPageChange={(e) => {
@@ -1036,6 +1187,17 @@ export default function UserManagement() {
                   )
                 }}
                 sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+              />
+
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={isPilotMaster(editingUser) || form.pilot_inspection_enabled === true}
+                    disabled={!supportsPilot || isPilotMaster(editingUser)}
+                    onChange={(event) => setForm({ ...form, pilot_inspection_enabled: event.target.checked })}
+                  />
+                }
+                label={isPilotMaster(editingUser) ? 'Pilot Inspection (included for master admins)' : 'Allow Pilot Inspection'}
               />
 
               <Box sx={{
