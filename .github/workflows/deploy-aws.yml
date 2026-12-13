@@ -29,7 +29,7 @@ jobs:
       env:
         ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         ECR_REPOSITORY: citnow-backend
-        IMAGE_TAG: latest
+        IMAGE_TAG: ${{ github.sha }}
       run: |
         docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f backend/Dockerfile.aws backend
         docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
@@ -40,49 +40,51 @@ jobs:
         AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
         AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+        ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        RELEASE_SHA: ${{ github.sha }}
       with:
         host: 15.207.206.152
         username: ${{ secrets.EC2_USER }}
         key: ${{ secrets.EC2_SSH_KEY }}
-        envs: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_DEFAULT_REGION
-        command_timeout: 20m
+        envs: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_DEFAULT_REGION,ECR_REGISTRY,RELEASE_SHA
+        command_timeout: 40m
         script: |
-          deploy_app() {
-            local dir=$1
-            if [ -d "$dir" ]; then
-              echo "📂 Found directory: $dir. Deploying..."
-              cd "$dir"
+          set -eu
+          cd "$HOME/CIT_NOW"
+          git fetch origin main
+          test "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SHA"
+          git merge --ff-only "$RELEASE_SHA"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
 
-              # ⚠️ FIX: Force the git remote to point to the correct (new) repository
-              git remote set-url origin https://github.com/focushub360/Quality_Lens.git
+          aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          export BACKEND_IMAGE="$ECR_REGISTRY/citnow-backend:$RELEASE_SHA"
+          docker compose -f docker-compose.aws.yml pull backend
+          # The Caddy Dockerfile already installs dependencies and builds React.
+          docker compose -f docker-compose.aws.yml build caddy
+          docker compose -f docker-compose.aws.yml up -d --no-build
+          test "$(docker inspect -f '{{.Image}}' citnow_backend)" = "$(docker image inspect -f '{{.Id}}' "$BACKEND_IMAGE")"
 
-              # Pull latest code from the correct GitHub repo
-              git fetch origin main
-              git reset --hard origin/main
-              echo "✅ Code updated to latest commit: $(git log -1 --oneline)"
+    - name: Verify public Pilot Inspection API
+      run: |
+        python3 - <<'PY'
+        import json, time, urllib.request
+        from urllib.error import URLError
 
-              # Build the React frontend
-              if [ -d "frontend" ]; then
-                cd frontend
-                npm install --silent
-                npm run build
-                cd ..
-                echo "✅ React frontend built successfully"
-              fi
-
-              # Login to ECR and rebuild Docker containers
-              aws ecr get-login-password --region ${{ secrets.AWS_REGION }} | \
-                docker login --username AWS --password-stdin ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
-
-              docker compose -f docker-compose.aws.yml pull backend
-              docker compose -f docker-compose.aws.yml build --no-cache caddy
-              docker compose -f docker-compose.aws.yml up -d
-              echo "✅ Successfully deployed at $dir"
-            else
-              echo "⚠️ Directory $dir does not exist, skipping."
-            fi
-          }
-
-          deploy_app "/home/${{ secrets.EC2_USER }}/CIT_NOW"
-
-          echo "✅ All deploy steps completed!"
+        for attempt in range(30):
+            try:
+                with urllib.request.urlopen("https://api.focusengineeringapp.com/openapi.json", timeout=10) as response:
+                    spec = json.load(response)
+                routes = spec["paths"]
+                schemas = spec["components"]["schemas"]
+                if (all("post" in routes.get(path, {}) for path in (
+                        "/pilot-inspection/analyze", "/users/pilot-inspection/bulk"))
+                        and all("pilot_inspection_enabled" in schemas[name]["properties"]
+                                for name in ("UserInDB", "UserCreate", "UserUpdate"))):
+                    print("Pilot Inspection endpoints and user permissions verified")
+                    break
+            except (URLError, TimeoutError, ValueError, KeyError):
+                pass
+            time.sleep(10)
+        else:
+            raise SystemExit("Public API did not expose the expected Pilot Inspection version")
+        PY
