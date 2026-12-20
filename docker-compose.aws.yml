@@ -37,6 +37,9 @@ services:
       - CONCURRENCY_LIMIT=2
       - PROCESS_TIMEOUT_SECONDS=960
       - VIDEO_HARD_DEADLINE_SECONDS=900
+      - DISPATCH_MODE=${DISPATCH_MODE:-local}
+      - SQS_QUEUE_URL=${SQS_QUEUE_URL:-}
+      - AWS_REGION=${AWS_REGION:-ap-south-1}
     depends_on:
       - redis
     restart: always
