@@ -78,6 +78,7 @@ jobs:
           docker --config "$auth_dir" pull "$CADDY_IMAGE"
           docker compose -f docker-compose.aws.yml up -d --no-build
           test "$(docker inspect -f '{{.Image}}' citnow_backend)" = "$(docker image inspect -f '{{.Id}}' "$BACKEND_IMAGE")"
+          docker image prune -af --filter "until=24h" || true
 
     - name: Verify public Pilot Inspection API
       run: |
@@ -102,4 +103,41 @@ jobs:
             time.sleep(10)
         else:
             raise SystemExit("Public API did not expose the expected Pilot Inspection version")
+        PY
+
+    - name: Update ECS Fargate Worker Task Definition
+      continue-on-error: true
+      env:
+        ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        IMAGE_TAG: ${{ github.sha }}
+      run: |
+        python3 - <<'PY'
+        import json, os, subprocess
+        image = f"{os.environ['ECR_REGISTRY']}/citnow-backend:{os.environ['IMAGE_TAG']}"
+        raw = subprocess.check_output([
+            "aws", "ecs", "describe-task-definition",
+            "--task-definition", "qualitylens-worker",
+            "--query", "taskDefinition",
+            "--output", "json",
+        ], text=True)
+        td = json.loads(raw)
+        for key in ("taskDefinitionArn", "revision", "status", "requiresAttributes", "compatibilities", "registeredAt", "registeredBy"):
+            td.pop(key, None)
+        td["containerDefinitions"][0]["image"] = image
+        with open("/tmp/worker-td.json", "w") as f:
+            json.dump(td, f)
+        new_arn = subprocess.check_output([
+            "aws", "ecs", "register-task-definition",
+            "--cli-input-json", "file:///tmp/worker-td.json",
+            "--query", "taskDefinition.taskDefinitionArn",
+            "--output", "text",
+        ], text=True).strip()
+        subprocess.check_call([
+            "aws", "ecs", "update-service",
+            "--cluster", "qualitylens-workers",
+            "--service", "qualitylens-worker-svc",
+            "--task-definition", new_arn,
+            "--output", "json",
+        ])
+        print("Updated qualitylens-worker-svc to", new_arn)
         PY

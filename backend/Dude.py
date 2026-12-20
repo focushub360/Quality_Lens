@@ -444,6 +444,7 @@ class UnifiedMediaAnalyzer:
             "Accept": "video/mp4,video/webm,video/*;q=0.9,*/*;q=0.8",
         }
 
+        created_temp = False
         try:
             print(f"🔗 Downloading from: {video_url}")
             
@@ -457,6 +458,7 @@ class UnifiedMediaAnalyzer:
             if destination is None:
                 with tempfile.NamedTemporaryFile(delete=False, suffix='.mp4') as temp_file:
                     destination = temp_file.name
+                created_temp = True
             
             total_size = int(response.headers.get('content-length', 0))
             downloaded_size = 0
@@ -483,6 +485,11 @@ class UnifiedMediaAnalyzer:
             return destination
     
         except Exception as e:
+            if created_temp and destination and os.path.exists(destination):
+                try:
+                    os.remove(destination)
+                except OSError:
+                    pass
             print(f"❌ Download failed: {e}")
             raise Exception(f"Could not download video: {e}")
     def load_summarization_model(self):

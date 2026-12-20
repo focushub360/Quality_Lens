@@ -894,6 +894,9 @@ async def lifespan(app: FastAPI):
     # 4.5 Auto-resume any active processing batch (e.g. Bird) with high-speed dual workers after deploy/restart
     async def _auto_resume_processing_batches():
         await asyncio.sleep(6)
+        if _use_sqs_dispatch():
+            logger.info("SQS dispatch active: skipping local batch auto-resume.")
+            return
         try:
             active_batches = await batch_collection.find({"status": BatchStatus.PROCESSING.value}).to_list(10)
             for b in active_batches:
@@ -2454,6 +2457,48 @@ async def record_invalid_link_notification(
     except Exception as ex:
         logger.warning(f"Failed to record invalid link alert: {ex}")
 
+DISPATCH_MODE = os.getenv("DISPATCH_MODE", "local").strip().lower()
+SQS_QUEUE_URL = os.getenv("SQS_QUEUE_URL", "").strip()
+SQS_AWS_REGION = os.getenv("AWS_REGION", "ap-south-1").strip()
+_sqs_client = None
+
+
+def _use_sqs_dispatch() -> bool:
+    return DISPATCH_MODE == "sqs" and bool(SQS_QUEUE_URL)
+
+
+def _get_sqs_client():
+    global _sqs_client
+    if _sqs_client is None:
+        import boto3
+        _sqs_client = boto3.client("sqs", region_name=SQS_AWS_REGION)
+    return _sqs_client
+
+
+async def _enqueue_sqs_jobs(jobs: List[dict]) -> int:
+    """Send analysis job payloads to AWS SQS in batches of up to 10."""
+    if not jobs:
+        return 0
+    client = _get_sqs_client()
+
+    def _send_all() -> int:
+        sent = 0
+        for start in range(0, len(jobs), 10):
+            chunk = jobs[start : start + 10]
+            entries = [
+                {"Id": str(idx), "MessageBody": json.dumps(payload)}
+                for idx, payload in enumerate(chunk)
+            ]
+            resp = client.send_message_batch(QueueUrl=SQS_QUEUE_URL, Entries=entries)
+            failed = resp.get("Failed", [])
+            if failed:
+                raise RuntimeError(f"SQS send_message_batch failed for {len(failed)} messages: {failed[0]}")
+            sent += len(entries)
+        return sent
+
+    return await asyncio.to_thread(_send_all)
+
+
 async def process_single_analysis_task(
     task_id: str,
     citnow_url: str,
@@ -3095,7 +3140,7 @@ async def process_batch_urls_async(
 ):
     """Main background task function to manage the processing of all URLs within a batch using concurrent worker slots."""
     
-    if analyzer is None:
+    if analyzer is None and not _use_sqs_dispatch():
         logger.error("Analyzer not initialized for batch processing. Batch %s will fail.", batch_id)
         await batch_collection.update_one(
             {"_id": ObjectId(batch_id)}, 
@@ -3126,6 +3171,30 @@ async def process_batch_urls_async(
 
         # Collect all remaining items to process
         remaining_items = [(index, url) for index, url in enumerate(urls) if index >= already_processed]
+        if _use_sqs_dispatch():
+            sqs_jobs = [
+                {
+                    "job_type": "bulk_item",
+                    "batch_id": batch_id,
+                    "url": url,
+                    "order": index + 1,
+                    "transcription_language": transcription_language,
+                    "target_language": target_language,
+                    "submitted_by_user_id": submitted_by_user_id,
+                    "dealer_id": dealer_id,
+                }
+                for index, url in remaining_items
+            ]
+            sent_count = await _enqueue_sqs_jobs(sqs_jobs)
+            logger.info(f"Batch {batch_id}: Dispatched {sent_count} remaining items to SQS.")
+            active_batch_tasks.pop(batch_id, None)
+            if sent_count == 0:
+                await batch_collection.update_one(
+                    {"_id": ObjectId(batch_id)},
+                    {"$set": {"status": BatchStatus.COMPLETED, "completed_at": dt.utcnow(), "updated_at": dt.utcnow()}},
+                )
+                asyncio.create_task(_promote_next_queued_batch())
+            return
         queue = asyncio.Queue()
         for item in remaining_items:
             queue.put_nowait(item)
@@ -3299,16 +3368,27 @@ async def analyze_video_background(
             dealer_id=effective_dealer_id
         )
         
-        # Start background processing
-        background_tasks.add_task(
-            process_single_analysis_task,
-            task_id,
-            url,
-            request.transcription_language,
-            request.target_language,
-            str(current_user.id),
-            effective_dealer_id
-        )
+        if _use_sqs_dispatch():
+            await _enqueue_sqs_jobs([{
+                "job_type": "single_analysis",
+                "task_id": task_id,
+                "citnow_url": url,
+                "transcription_language": request.transcription_language,
+                "target_language": request.target_language,
+                "submitted_by_user_id": str(current_user.id),
+                "dealer_id": effective_dealer_id,
+            }])
+        else:
+            # Start background processing
+            background_tasks.add_task(
+                process_single_analysis_task,
+                task_id,
+                url,
+                request.transcription_language,
+                request.target_language,
+                str(current_user.id),
+                effective_dealer_id
+            )
         
         return {
             "success": True,
