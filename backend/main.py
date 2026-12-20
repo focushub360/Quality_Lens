@@ -2460,7 +2460,10 @@ async def record_invalid_link_notification(
 DISPATCH_MODE = os.getenv("DISPATCH_MODE", "local").strip().lower()
 SQS_QUEUE_URL = os.getenv("SQS_QUEUE_URL", "").strip()
 SQS_AWS_REGION = os.getenv("AWS_REGION", "ap-south-1").strip()
+ECS_WORKER_CLUSTER = os.getenv("ECS_WORKER_CLUSTER", "qualitylens-workers").strip()
+ECS_WORKER_SERVICE = os.getenv("ECS_WORKER_SERVICE", "qualitylens-worker-svc").strip()
 _sqs_client = None
+_ecs_client = None
 
 
 def _use_sqs_dispatch() -> bool:
@@ -2475,8 +2478,45 @@ def _get_sqs_client():
     return _sqs_client
 
 
+def _get_ecs_client():
+    global _ecs_client
+    if _ecs_client is None:
+        import boto3
+        _ecs_client = boto3.client("ecs", region_name=SQS_AWS_REGION)
+    return _ecs_client
+
+
+def _desired_ecs_tasks_for_jobs(job_count: int) -> int:
+    if job_count >= 1000:
+        return 25
+    if job_count >= 250:
+        return 12
+    if job_count >= 50:
+        return 5
+    return 1 if job_count > 0 else 0
+
+
+def _wake_ecs_workers_sync(job_count: int):
+    """Scale ECS Fargate workers immediately on enqueue instead of waiting for CloudWatch."""
+    if not ECS_WORKER_CLUSTER or not ECS_WORKER_SERVICE or job_count <= 0:
+        return
+    try:
+        target = _desired_ecs_tasks_for_jobs(job_count)
+        ecs = _get_ecs_client()
+        resp = ecs.describe_services(cluster=ECS_WORKER_CLUSTER, services=[ECS_WORKER_SERVICE])
+        services = resp.get("services") or []
+        if not services:
+            return
+        current_desired = services[0].get("desiredCount", 0) or 0
+        if current_desired < target:
+            ecs.update_service(cluster=ECS_WORKER_CLUSTER, service=ECS_WORKER_SERVICE, desiredCount=target)
+            logger.info("Woke ECS service %s (%s -> %s tasks) for %s queued job(s).", ECS_WORKER_SERVICE, current_desired, target, job_count)
+    except Exception as exc:
+        logger.warning("Could not immediately wake ECS service %s: %s", ECS_WORKER_SERVICE, exc)
+
+
 async def _enqueue_sqs_jobs(jobs: List[dict]) -> int:
-    """Send analysis job payloads to AWS SQS in batches of up to 10."""
+    """Send analysis job payloads to AWS SQS in batches of up to 10 and wake ECS immediately."""
     if not jobs:
         return 0
     client = _get_sqs_client()
@@ -2494,6 +2534,7 @@ async def _enqueue_sqs_jobs(jobs: List[dict]) -> int:
             if failed:
                 raise RuntimeError(f"SQS send_message_batch failed for {len(failed)} messages: {failed[0]}")
             sent += len(entries)
+        _wake_ecs_workers_sync(sent)
         return sent
 
     return await asyncio.to_thread(_send_all)
