@@ -34,6 +34,21 @@ jobs:
         docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f backend/Dockerfile.aws backend
         docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
 
+    - name: Build and Push SOCI Index for Fast Fargate Boot
+      continue-on-error: true
+      env:
+        IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/citnow-backend:${{ github.sha }}
+      run: |
+        set -eu
+        SOCI_URL=$(curl -s https://api.github.com/repos/awslabs/soci-snapshotter/releases/latest | python3 -c 'import sys,json; assets=json.load(sys.stdin)["assets"]; print(next(a["browser_download_url"] for a in assets if a["name"].endswith("linux-amd64.tar.gz") and "soci-snapshotter" in a["name"]))')
+        curl -sL "$SOCI_URL" -o /tmp/soci.tar.gz
+        sudo tar -C /usr/local/bin -xzf /tmp/soci.tar.gz soci
+        ECR_PASS=$(aws ecr get-login-password --region "$AWS_REGION")
+        sudo ctr -n default images pull --user "AWS:$ECR_PASS" "$IMAGE_URI"
+        sudo soci create "$IMAGE_URI"
+        sudo soci push --user "AWS:$ECR_PASS" "$IMAGE_URI"
+        echo "SOCI index pushed for $IMAGE_URI"
+
     - name: Build React and Caddy on the runner
       env:
         CADDY_IMAGE: ${{ steps.login-ecr.outputs.registry }}/citnow-backend:caddy-${{ github.sha }}
