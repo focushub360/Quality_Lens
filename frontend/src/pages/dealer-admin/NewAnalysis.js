@@ -453,6 +453,8 @@ export default function NewAnalysis() {
   const [error, setError] = useState('');
   const [currentTaskId, setCurrentTaskId] = useState(null);
   const [progressPct, setProgressPct] = useState(0);
+  const [pendingSecondsLeft, setPendingSecondsLeft] = useState(50);
+  const [pendingElapsed, setPendingElapsed] = useState(0);
   const [resultData, setResultData] = useState(null);
   const { user, role } = useAuth();
   const [dealersList, setDealersList] = useState([]);
@@ -529,9 +531,25 @@ export default function NewAnalysis() {
     return () => clearInterval(interval);
   }, [currentTask?.status]);
 
+  // Live 50s countdown timer while task is pending (cloud worker boot + start)
+  useEffect(() => {
+    if (!currentTask || currentTask.status !== 'pending') return;
+    setPendingSecondsLeft(50);
+    setPendingElapsed(0);
+    const timer = setInterval(() => {
+      setPendingElapsed(prev => prev + 1);
+      setPendingSecondsLeft(prev => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [currentTask?.status, currentTaskId]);
+
   // Reset progress when new task starts
   useEffect(() => {
-    if (currentTaskId) setProgressPct(0);
+    if (currentTaskId) {
+      setProgressPct(0);
+      setPendingSecondsLeft(50);
+      setPendingElapsed(0);
+    }
   }, [currentTaskId]);
 
   const submit = async (e) => {
@@ -598,6 +616,8 @@ export default function NewAnalysis() {
     setLocalLoading(false);
     setResultData(null);
     setProgressPct(0);
+    setPendingSecondsLeft(50);
+    setPendingElapsed(0);
   };
 
   return (
@@ -970,6 +990,139 @@ export default function NewAnalysis() {
                       }}
                     />
                   </Box>
+
+                  {currentTask.status === 'pending' && (
+                    <Box sx={{
+                      position: 'relative',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      py: 4.5,
+                      mb: 2,
+                      background: 'linear-gradient(145deg, #06131f 0%, #0a0f18 55%, #071d29 100%)',
+                      borderRadius: 4,
+                      boxShadow: '0 14px 36px rgba(12, 88, 125, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+                      border: '1px solid rgba(56, 189, 248, 0.25)'
+                    }}>
+                      <Box sx={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: '45%',
+                        background: 'linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0) 100%)',
+                        pointerEvents: 'none'
+                      }} />
+                      <Box sx={{ position: 'relative', display: 'inline-flex', mb: 2.5 }}>
+                        <CircularProgress
+                          variant="determinate"
+                          value={100}
+                          size={130}
+                          thickness={4}
+                          sx={{ color: 'rgba(255, 255, 255, 0.08)' }}
+                        />
+                        <CircularProgress
+                          variant="determinate"
+                          value={pendingSecondsLeft > 0 ? Math.min(96, (pendingElapsed / 50) * 100) : 96}
+                          size={130}
+                          thickness={5}
+                          sx={{
+                            color: pendingSecondsLeft <= 5 ? '#A3E635' : '#38BDF8',
+                            position: 'absolute',
+                            left: 0,
+                            filter: pendingSecondsLeft <= 5
+                              ? 'drop-shadow(0 0 8px rgba(163, 230, 53, 0.7))'
+                              : 'drop-shadow(0 0 8px rgba(56, 189, 248, 0.7))',
+                            '& .MuiCircularProgress-circle': {
+                              strokeLinecap: 'round',
+                              transition: 'stroke-dashoffset 0.9s linear, color 0.3s ease',
+                            },
+                          }}
+                        />
+                        <Box
+                          sx={{
+                            top: 0,
+                            left: 0,
+                            bottom: 0,
+                            right: 0,
+                            position: 'absolute',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            zIndex: 10,
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          {pendingSecondsLeft > 0 ? (
+                            <Typography
+                              component="div"
+                              sx={{
+                                color: '#FFFFFF !important',
+                                fontWeight: 900,
+                                fontSize: '2.6rem',
+                                lineHeight: 1,
+                                letterSpacing: '-1px',
+                                fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, "Roboto", sans-serif',
+                                textShadow: pendingSecondsLeft <= 5
+                                  ? '0 0 22px rgba(163, 230, 53, 0.65), 0 2px 10px rgba(0,0,0,0.9)'
+                                  : '0 0 22px rgba(56, 189, 248, 0.65), 0 2px 10px rgba(0,0,0,0.9)',
+                                display: 'flex',
+                                alignItems: 'baseline',
+                              }}
+                            >
+                              <span>{pendingSecondsLeft}</span>
+                              <Box
+                                component="span"
+                                sx={{
+                                  fontSize: '1.15rem',
+                                  ml: 0.4,
+                                  color: pendingSecondsLeft <= 5 ? '#A3E635 !important' : '#38BDF8 !important',
+                                  fontWeight: 800,
+                                }}
+                              >
+                                s
+                              </Box>
+                            </Typography>
+                          ) : (
+                            <Typography
+                              component="div"
+                              sx={{
+                                color: '#A3E635 !important',
+                                fontWeight: 800,
+                                fontSize: '1.05rem',
+                                letterSpacing: '1px',
+                                textShadow: '0 0 14px rgba(163, 230, 53, 0.6)',
+                              }}
+                            >
+                              {`${Math.floor(pendingElapsed / 60)}:${String(pendingElapsed % 60).padStart(2, '0')}`}
+                            </Typography>
+                          )}
+                        </Box>
+                      </Box>
+                      <Typography
+                        variant="subtitle2"
+                        sx={{
+                          color: (pendingSecondsLeft <= 5 ? '#A3E635' : '#38BDF8') + ' !important',
+                          fontWeight: 800,
+                          letterSpacing: '2.2px',
+                          textTransform: 'uppercase',
+                          fontSize: '0.78rem',
+                          textShadow: '0 0 12px rgba(56, 189, 248, 0.45)',
+                        }}
+                      >
+                        {pendingSecondsLeft > 25
+                          ? 'Starting Cloud Worker...'
+                          : pendingSecondsLeft > 5
+                            ? 'Analyzing Video & Audio...'
+                            : pendingSecondsLeft > 0
+                              ? 'Almost Ready...'
+                              : 'Finalizing Analysis...'}
+                      </Typography>
+                    </Box>
+                  )}
 
                   {currentTask.status === 'processing' && (
                     <Box sx={{ 
